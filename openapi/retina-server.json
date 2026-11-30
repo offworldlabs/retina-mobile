@@ -2973,6 +2973,210 @@
         }
       }
     },
+    "/api/auth/me/push-token": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Register My Push Token",
+        "description": "Reach the caller on this device: the session's one token, replacing any\nit had, and moved here from whichever session had it before.\n\nIt lives as long as the session does, so signing out, a revocation, expiry\nand deleting the account all take it.",
+        "operationId": "register_my_push_token_api_auth_me_push_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Unregister My Push Token",
+        "description": "Stop reaching the caller on this device. Done already is done.",
+        "operationId": "unregister_my_push_token_api_auth_me_push_token_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/api/auth/me/notifications": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "My Notifications",
+        "description": "Which node pushes the caller gets: both, until they choose.",
+        "operationId": "my_notifications_api_auth_me_notifications_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationSettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Change My Notifications",
+        "description": "Turn either node push on or off, and answer the choice as it now stands.",
+        "operationId": "change_my_notifications_api_auth_me_notifications_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/me/nodes/{node_id}/notifications": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "My Node Notifications",
+        "description": "Whether the caller has muted the node.",
+        "operationId": "my_node_notifications_api_auth_me_nodes__node_id__notifications_get",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeMute"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Mute My Node",
+        "description": "Mute the node for the caller, or unmute it, and answer whether it is muted now.\n\nA mute is the caller's, and stays with them rather than the node: whoever\nowns it next is told as their own choices say.",
+        "operationId": "mute_my_node_api_auth_me_nodes__node_id__notifications_put",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeMute"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeMute"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -9274,6 +9478,21 @@
         "title": "NodeHealth",
         "description": "Diagnostic only. The server decides whether a node is working from its own\nrecord of frame arrivals, not from this.\n\nThe four values a node can always attempt to read are required and nullable,\nso a value it could not obtain arrives as an explicit null rather than as an\nabsent key. `cpu_pct` is the motivating case: /proc/stat is cumulative, so\nthe first beat after a start has no percentage to report."
       },
+      "NodeMute": {
+        "properties": {
+          "muted": {
+            "type": "boolean",
+            "title": "Muted"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "muted"
+        ],
+        "title": "NodeMute",
+        "description": "Whether the owner hears nothing about one node."
+      },
       "NodeOwnerUpdate": {
         "properties": {
           "user_id": {
@@ -9345,6 +9564,60 @@
         "additionalProperties": false,
         "type": "object",
         "title": "NodeVersions"
+      },
+      "NotificationChange": {
+        "properties": {
+          "node_offline": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Offline"
+          },
+          "node_online": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Online"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "NotificationChange",
+        "description": "Which node pushes the account wants. A key left out, or null, is left alone."
+      },
+      "NotificationSettings": {
+        "properties": {
+          "node_offline": {
+            "type": "boolean",
+            "title": "Node Offline"
+          },
+          "node_online": {
+            "type": "boolean",
+            "title": "Node Online"
+          },
+          "push_enabled": {
+            "type": "boolean",
+            "title": "Push Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_offline",
+          "node_online",
+          "push_enabled"
+        ],
+        "title": "NotificationSettings",
+        "description": "The account's choice of node pushes, and whether this server sends any."
       },
       "PolledRadarAddressRequest": {
         "properties": {
@@ -9441,6 +9714,32 @@
         ],
         "title": "PublicationChoice",
         "description": "Whether this node's location is published, which is the only thing the\nchoice governs. Either way the node runs its full pipeline, joins track\nassociation and contributes to multinode solves, and the network keeps\neverything it detects.\n\n`public`: the receiver appears on the public map at an approximate position,\ndisplaced by the deployment's location fuzz, with the uncertainty radius\ndeclared beside it. There is no option to publish a precise position.\n\n`private`: nothing that locates the receiver is published — no marker, no\nuncertainty disc, no coverage polygon, no ambiguity arcs, no single-node\naircraft, no receiver coordinate, no archive listing. Solves the node\ncontributed to are still published; the node's id is struck from the\nmembership lists they carry.\n\n`choice` is required, with no default: a node must send an explicit value.\nIt stands until the node registers again, which replaces it."
+      },
+      "PushTokenRegistration": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 255,
+            "pattern": "^Expo(nent)?PushToken\\[[^\\]]+\\]$",
+            "title": "Token"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "ios",
+              "android"
+            ],
+            "title": "Platform"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "token",
+          "platform"
+        ],
+        "title": "PushTokenRegistration",
+        "description": "The device the app session asking is to be reached on."
       },
       "RegisterNodeRequest": {
         "properties": {

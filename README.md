@@ -49,6 +49,8 @@ The preview and production hosts are config values only. Nothing in the repo or 
 
 In `development`, `RETINA_API_URL` replaces the URL on both platforms, for example to reach a backend on another machine or port. It is ignored in the other environments.
 
+Two more variables are read at build time, for push (see Push notifications): `EXPO_PUBLIC_EAS_PROJECT_ID` and `GOOGLE_SERVICES_JSON`. Both are optional, and no value is kept in the repo.
+
 ## Run on simulators against a local retina-server
 
 Run these in a retina-server checkout, in `backend/`:
@@ -131,3 +133,15 @@ A node's claim link opens the app too (`retina://auth/claim/<token>` or `https:/
 ```sh
 adb shell am start -W -a android.intent.action.VIEW -d "retina://auth/claim/<token>" retina.fm
 ```
+
+## Push notifications
+
+The app asks for notification permission from My nodes or the notification settings, never at launch.
+
+A build gets push only when `EXPO_PUBLIC_EAS_PROJECT_ID` (the EAS project id) is set at build time. Without it the app says push is not set up in this build. The id is never kept in the repo.
+
+Android also needs a Firebase project's `google-services.json`, passed as `GOOGLE_SERVICES_JSON` (an EAS file env var), and the project's FCM V1 service account key uploaded to the Expo project's credentials. `google-services.json` and `GoogleService-Info.plist` are git-ignored.
+
+iOS needs an APNs key in the Expo project's credentials. That takes a paid Apple Developer account.
+
+Notifications on Android use one channel, "Node status" (id `node-status`).

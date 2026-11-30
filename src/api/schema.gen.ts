@@ -1796,6 +1796,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/push-token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Register My Push Token
+         * @description Reach the caller on this device: the session's one token, replacing any
+         *     it had, and moved here from whichever session had it before.
+         *
+         *     It lives as long as the session does, so signing out, a revocation, expiry
+         *     and deleting the account all take it.
+         */
+        put: operations["register_my_push_token_api_auth_me_push_token_put"];
+        post?: never;
+        /**
+         * Unregister My Push Token
+         * @description Stop reaching the caller on this device. Done already is done.
+         */
+        delete: operations["unregister_my_push_token_api_auth_me_push_token_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Notifications
+         * @description Which node pushes the caller gets: both, until they choose.
+         */
+        get: operations["my_notifications_api_auth_me_notifications_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change My Notifications
+         * @description Turn either node push on or off, and answer the choice as it now stands.
+         */
+        patch: operations["change_my_notifications_api_auth_me_notifications_patch"];
+        trace?: never;
+    };
+    "/api/auth/me/nodes/{node_id}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Node Notifications
+         * @description Whether the caller has muted the node.
+         */
+        get: operations["my_node_notifications_api_auth_me_nodes__node_id__notifications_get"];
+        /**
+         * Mute My Node
+         * @description Mute the node for the caller, or unmute it, and answer whether it is muted now.
+         *
+         *     A mute is the caller's, and stays with them rather than the node: whoever
+         *     owns it next is told as their own choices say.
+         */
+        put: operations["mute_my_node_api_auth_me_nodes__node_id__notifications_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -4160,6 +4239,14 @@ export interface components {
             /** Adsb */
             adsb?: ("up" | "down" | "unknown") | null;
         };
+        /**
+         * NodeMute
+         * @description Whether the owner hears nothing about one node.
+         */
+        NodeMute: {
+            /** Muted */
+            muted: boolean;
+        };
         /** NodeOwnerUpdate */
         NodeOwnerUpdate: {
             /** User Id */
@@ -4175,6 +4262,28 @@ export interface components {
             blah2_image?: string | null;
             /** Retina Tracker */
             retina_tracker?: string | null;
+        };
+        /**
+         * NotificationChange
+         * @description Which node pushes the account wants. A key left out, or null, is left alone.
+         */
+        NotificationChange: {
+            /** Node Offline */
+            node_offline?: boolean | null;
+            /** Node Online */
+            node_online?: boolean | null;
+        };
+        /**
+         * NotificationSettings
+         * @description The account's choice of node pushes, and whether this server sends any.
+         */
+        NotificationSettings: {
+            /** Node Offline */
+            node_offline: boolean;
+            /** Node Online */
+            node_online: boolean;
+            /** Push Enabled */
+            push_enabled: boolean;
         };
         /** PolledRadarAddressRequest */
         PolledRadarAddressRequest: {
@@ -4233,6 +4342,19 @@ export interface components {
              * @enum {string}
              */
             choice: "public" | "private";
+        };
+        /**
+         * PushTokenRegistration
+         * @description The device the app session asking is to be reached on.
+         */
+        PushTokenRegistration: {
+            /** Token */
+            token: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "ios" | "android";
         };
         /** RegisterNodeRequest */
         RegisterNodeRequest: {
@@ -6688,6 +6810,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_my_push_token_api_auth_me_push_token_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PushTokenRegistration"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    unregister_my_push_token_api_auth_me_push_token_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    my_notifications_api_auth_me_notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+        };
+    };
+    change_my_notifications_api_auth_me_notifications_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_node_notifications_api_auth_me_nodes__node_id__notifications_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeMute"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mute_my_node_api_auth_me_nodes__node_id__notifications_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NodeMute"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeMute"];
                 };
             };
             /** @description Validation Error */

@@ -33,6 +33,7 @@ import { Figures, NoFiguresYet } from './Figures';
 import { Heading, positionWarning } from './Heading';
 import { KeyboardFrameContext, type KeyboardFrame } from './keyboard';
 import { LabelPrivacyCard } from './LabelPrivacyCard';
+import { NodeNotificationsCard } from './NodeNotificationsCard';
 import { OwnershipCard, ReleasedCard, type Release } from './OwnershipCard';
 import { RfCard } from './RfCard';
 
@@ -261,6 +262,7 @@ export function NodeDetailScreen({ nodeId }: { nodeId: string }): ReactElement {
         scrollRef={scrollRef}
         onGone={() => setRelease({ kind: 'gone', name: title })}
       />
+      <NodeNotificationsCard email={state.email} nodeId={nodeId} />
       <OwnershipCard node={node} onReleased={(kind) => setRelease({ kind, name: title })} />
       <NodeRecords
         report={detail.report}

@@ -7,6 +7,7 @@ import { myNodesQuery, OWNER_QUERY_ROOT, userMessage } from '@/api';
 import { useAuth } from '@/auth';
 import { Button, ListScreen, Placeholder, Screen } from '@/components';
 import { NodeSeparator, Notice } from '@/features/network';
+import { NotificationsEntry, PushPromptCard } from '@/features/notifications';
 import { MyNodeRow, OpenClaims, OverviewStats, useMyNodes } from '@/features/nodes';
 import { DetectionsByNodeChart } from '@/features/nodes/charts';
 import { useMyAnalytics, useMyClaims } from '@/features/nodes/hooks';
@@ -97,11 +98,13 @@ export default function NodesScreen() {
   const header = (
     <>
       {notice}
+      <PushPromptCard hasNodes={nodes.nodes.length > 0} />
       <OpenClaims claims={claims.error ? [] : claims.claims} onSent={() => void claims.refresh()} />
       {nodes.hasData && <OverviewStats nodes={nodes.nodes} analytics={analytics.analytics} />}
       {nodes.nodes.length > 1 && (
         <DetectionsByNodeChart nodes={nodes.nodes} analytics={analytics.analytics} />
       )}
+      <NotificationsEntry onPress={() => router.push('/notifications')} />
     </>
   );
 

@@ -33,6 +33,11 @@ function appLinkHost(baseUrl: string): string | undefined {
 // basemap tiles may be used here. Without one, CARTO serves watermarked tiles.
 const cartoApiKey = process.env.EXPO_PUBLIC_CARTO_API_KEY?.trim() ?? '';
 
+// Push needs the EAS project id (to get Expo push tokens) and, on Android, the Firebase
+// config file. Both come from the build env only; nothing is kept in the repo.
+const easProjectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim();
+const googleServicesFile = process.env.GOOGLE_SERVICES_JSON?.trim();
+
 const iosLinkHost = apiOverride ? undefined : appLinkHost(apiBaseUrl.ios);
 const androidLinkHost = apiOverride ? undefined : appLinkHost(apiBaseUrl.android);
 
@@ -60,6 +65,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    ...(googleServicesFile && { googleServicesFile }),
     ...(androidLinkHost && {
       intentFilters: [
         {
@@ -87,10 +93,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         dark: { backgroundColor: '#0d1b2a' },
       },
     ],
+    ['expo-notifications', { defaultChannel: 'node-status', color: '#3b82f6' }],
   ],
   experiments: {
     typedRoutes: true,
     reactCompiler: true,
   },
-  extra: { appEnv, apiBaseUrl, cartoApiKey },
+  extra: {
+    appEnv,
+    apiBaseUrl,
+    cartoApiKey,
+    ...(easProjectId && { eas: { projectId: easProjectId } }),
+  },
 });

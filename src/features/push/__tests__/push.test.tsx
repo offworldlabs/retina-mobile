@@ -1,0 +1,349 @@
+/// <reference types="jest" />
+import Constants from 'expo-constants';
+import * as Notifications from 'expo-notifications';
+import { act, createElement, useEffect } from 'react';
+import { AppState, Platform } from 'react-native';
+import { createRoot } from 'test-renderer';
+
+import { queryClient } from '@/api';
+import { AuthProvider, useAuth, type Auth } from '@/auth';
+import { clearSession, saveSession } from '@/auth/tokenStore';
+
+import { PushProvider, usePush, type Push } from '..';
+
+// The app config the native build embeds; each test sets the EAS project id it needs.
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: {
+    expoConfig: {
+      extra: {
+        appEnv: 'development',
+        apiBaseUrl: { ios: 'http://i.test', android: 'http://a.test' },
+      },
+    },
+  },
+}));
+
+// The OS side of notifications, answered by each test.
+jest.mock('expo-notifications', () => ({
+  DEFAULT_ACTION_IDENTIFIER: 'expo.modules.notifications.actions.DEFAULT',
+  AndroidImportance: { HIGH: 6 },
+  IosAuthorizationStatus: { PROVISIONAL: 3 },
+  setNotificationHandler: jest.fn(),
+  setNotificationChannelAsync: jest.fn(),
+  getPermissionsAsync: jest.fn(),
+  requestPermissionsAsync: jest.fn(),
+  getExpoPushTokenAsync: jest.fn(),
+  getLastNotificationResponse: jest.fn(),
+  clearLastNotificationResponse: jest.fn(),
+  addNotificationReceivedListener: jest.fn(),
+  addNotificationResponseReceivedListener: jest.fn(),
+  addPushTokenListener: jest.fn(),
+}));
+
+const mockRouter = { push: jest.fn() };
+jest.mock('expo-router', () => ({ usePathname: () => '/', useRouter: () => mockRouter }));
+
+const mockKeychain = new Map<string, string>();
+// Reads wait for this, so a test can look at the app before the store answers.
+let mockKeychainRead: Promise<void> = Promise.resolve();
+jest.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
+  getItemAsync: async (key: string) => {
+    await mockKeychainRead;
+    return mockKeychain.get(key) ?? null;
+  },
+  setItemAsync: async (key: string, value: string) => void mockKeychain.set(key, value),
+  deleteItemAsync: async (key: string) => void mockKeychain.delete(key),
+}));
+
+const PROJECT_ID = '00000000-0000-4000-8000-000000000000';
+const session = {
+  token: 'k3Y_9-abcdefghijklmnopqrstuvwxyzABCDEFGHIJK',
+  email: 'owner@example.com',
+};
+const roof = { node_id: 'node-7', node_ref: 'roof-1', status: 'active', location_private: false };
+const os = jest.mocked(Notifications);
+
+type Listener = (event: unknown) => void;
+const listeners = { response: new Set<Listener>(), token: new Set<Listener>() };
+const appState = new Set<Listener>();
+const emit = (to: Set<Listener>, event: unknown) => to.forEach((listener) => listener(event));
+// The listener is the last argument (AppState takes the event name first).
+const listenOn = (to: Set<Listener>) =>
+  ((...args: unknown[]) => {
+    const listener = args[args.length - 1] as Listener;
+    to.add(listener);
+    return { remove: () => to.delete(listener) };
+  }) as never;
+
+interface Sent {
+  method: string;
+  path: string;
+  auth: string | null;
+  body: unknown;
+}
+let sent: Sent[] = [];
+let nodes: unknown[] = [];
+
+/** The server: records every request and answers the routes the app calls here. */
+function serve() {
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const request = input as Request;
+    const path = new URL(request.url).pathname;
+    const text = await request.text();
+    sent.push({
+      method: request.method,
+      path,
+      auth: request.headers.get('Authorization'),
+      body: text ? JSON.parse(text) : null,
+    });
+    const body =
+      path === '/api/auth/me'
+        ? { id: 'u-1', email: session.email, name: null }
+        : path === '/api/auth/me/nodes'
+          ? nodes
+          : null;
+    return body === null
+      ? new Response(null, { status: 204 })
+      : new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
+  });
+}
+
+const tokenPuts = () =>
+  sent.filter((r) => r.method === 'PUT' && r.path === '/api/auth/me/push-token');
+
+function permission(status: 'granted' | 'denied' | 'undetermined', canAskAgain = true) {
+  return { status, granted: status === 'granted', canAskAgain, expires: 'never' } as never;
+}
+
+function tap(identifier: string, nodeRef: string) {
+  return {
+    actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
+    notification: {
+      date: 0,
+      request: { identifier, content: { data: { type: 'node_offline', node_ref: nodeRef } } },
+    },
+  } as never;
+}
+
+function setProjectId(id: string | null) {
+  const extra = Constants.expoConfig!.extra as Record<string, unknown>;
+  if (id) extra.eas = { projectId: id };
+  else delete extra.eas;
+}
+
+let root: ReturnType<typeof createRoot> | null = null;
+// What the screens see, as of the last render.
+const view = {} as { push: Push; auth: Auth };
+function Probe() {
+  const push = usePush();
+  const auth = useAuth();
+  useEffect(() => {
+    view.push = push;
+    view.auth = auth;
+  });
+  return null;
+}
+const app = () =>
+  createElement(AuthProvider, null, createElement(PushProvider, null, createElement(Probe)));
+
+async function settle(until: () => boolean = () => false) {
+  for (let i = 0; i < 50 && !until(); i++) {
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  }
+}
+
+async function start(signedIn: boolean) {
+  if (signedIn) await saveSession(session);
+  root = createRoot();
+  await act(async () => root!.render(app()));
+  await settle(
+    () => view.auth.state.status !== 'loading' && view.push.permission.status !== 'checking',
+  );
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  sent = [];
+  nodes = [roof];
+  [listeners.response, listeners.token, appState].forEach((set) => set.clear());
+  os.addNotificationResponseReceivedListener.mockImplementation(listenOn(listeners.response));
+  os.addPushTokenListener.mockImplementation(listenOn(listeners.token));
+  os.addNotificationReceivedListener.mockImplementation(listenOn(new Set()));
+  os.getLastNotificationResponse.mockReturnValue(null);
+  os.getPermissionsAsync.mockResolvedValue(permission('granted'));
+  os.getExpoPushTokenAsync.mockResolvedValue({ type: 'expo', data: 'ExponentPushToken[first]' });
+  jest.spyOn(AppState, 'addEventListener').mockImplementation(listenOn(appState));
+  serve();
+  setProjectId(PROJECT_ID);
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  jest.restoreAllMocks();
+  queryClient.clear();
+  await clearSession();
+  mockKeychain.clear();
+});
+
+test('asks for notifications only when the owner chooses to, and reports a final no', async () => {
+  os.getPermissionsAsync.mockResolvedValue(permission('undetermined'));
+  os.requestPermissionsAsync.mockResolvedValue(permission('granted'));
+  await start(false);
+  expect(view.push.permission).toEqual({ status: 'undetermined' });
+  expect(os.requestPermissionsAsync).not.toHaveBeenCalled();
+
+  let answer: unknown;
+  await act(async () => {
+    answer = await view.push.request();
+  });
+  expect(answer).toEqual({ status: 'granted' });
+  expect(view.push.permission).toEqual({ status: 'granted' });
+  expect(os.requestPermissionsAsync).toHaveBeenCalledWith({
+    ios: { allowAlert: true, allowSound: true },
+  });
+
+  // Turned off for good in the system settings, then back to the app.
+  os.getPermissionsAsync.mockResolvedValue(permission('denied', false));
+  await act(async () => emit(appState, 'active'));
+  await settle(() => view.push.permission.status === 'denied');
+  expect(view.push.permission).toEqual({ status: 'denied', canAskAgain: false });
+});
+
+test('on Android a permission never asked for reads as not decided until the owner says no', async () => {
+  // Android 13 answers the same before the first ask and after a first no.
+  jest.replaceProperty(Platform, 'OS', 'android');
+  os.setNotificationChannelAsync.mockResolvedValue(null);
+  os.getPermissionsAsync.mockResolvedValue(permission('denied'));
+  os.requestPermissionsAsync.mockResolvedValue(permission('denied'));
+  await start(false);
+  expect(view.push.permission).toEqual({ status: 'undetermined' });
+
+  let answer: unknown;
+  await act(async () => {
+    answer = await view.push.request();
+  });
+  expect(answer).toEqual({ status: 'denied', canAskAgain: true });
+  expect(view.push.permission).toEqual({ status: 'denied', canAskAgain: true });
+
+  // Back from the system settings with notifications still off.
+  await act(async () => emit(appState, 'active'));
+  await settle();
+  expect(os.getPermissionsAsync).toHaveBeenCalledTimes(2);
+  expect(view.push.permission).toEqual({ status: 'denied', canAskAgain: true });
+});
+
+test('on Android a no still reads as a no after a restart, until notifications are allowed', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  os.setNotificationChannelAsync.mockResolvedValue(null);
+  os.getPermissionsAsync.mockResolvedValue(permission('denied'));
+  os.requestPermissionsAsync.mockResolvedValue(permission('denied'));
+  await start(false);
+  await act(() => view.push.request());
+  // The app starts again and the OS answers first: nothing is offered until the kept no is read.
+  const restart = async () => {
+    await act(async () => root!.unmount());
+    const keychain = Promise.withResolvers<void>();
+    mockKeychainRead = keychain.promise;
+    root = createRoot();
+    await act(async () => root!.render(app()));
+    await settle();
+    expect(view.push.permission).toEqual({ status: 'checking' });
+    keychain.resolve();
+    await settle(() => view.push.permission.status !== 'checking');
+  };
+  await restart();
+  expect(view.push.permission).toEqual({ status: 'denied', canAskAgain: true });
+
+  // Allowed in the system settings, later turned off there: Android lets the app ask again.
+  os.getPermissionsAsync.mockResolvedValue(permission('granted'));
+  await act(async () => emit(appState, 'active'));
+  await settle(() => view.push.permission.status === 'granted');
+  os.getPermissionsAsync.mockResolvedValue(permission('denied'));
+  await restart();
+  expect(view.push.permission).toEqual({ status: 'undetermined' });
+});
+
+test('registers the Expo token for the signed-in session, and again when the device token changes', async () => {
+  let device = 'device-1';
+  os.getExpoPushTokenAsync.mockImplementation(async () => {
+    // As on a device: getting the token reports the device token to the listener too.
+    emit(listeners.token, { type: 'ios', data: device });
+    return { type: 'expo', data: `ExponentPushToken[${device}]` };
+  });
+  await start(true);
+  await settle();
+  expect(os.getExpoPushTokenAsync).toHaveBeenCalledWith({ projectId: PROJECT_ID });
+  expect(tokenPuts()).toEqual([
+    {
+      method: 'PUT',
+      path: '/api/auth/me/push-token',
+      auth: `Bearer ${session.token}`,
+      body: { token: 'ExponentPushToken[device-1]', platform: 'ios' },
+    },
+  ]);
+
+  device = 'device-2';
+  await act(async () => emit(listeners.token, { type: 'ios', data: device }));
+  await settle();
+  expect(tokenPuts().map((r) => r.body)).toEqual([
+    { token: 'ExponentPushToken[device-1]', platform: 'ios' },
+    { token: 'ExponentPushToken[device-2]', platform: 'ios' },
+  ]);
+  expect(os.getExpoPushTokenAsync).toHaveBeenCalledTimes(2);
+});
+
+test('a build without a project id says push is not set up and never asks for a token', async () => {
+  setProjectId(null);
+  await start(true);
+  await settle();
+  expect(view.push.available).toBe(false);
+  expect(view.push.permission).toEqual({ status: 'granted' });
+  expect(os.getExpoPushTokenAsync).not.toHaveBeenCalled();
+  expect(tokenPuts()).toEqual([]);
+});
+
+test('signing out removes the push token with the old session before logging it out', async () => {
+  setProjectId(null);
+  await start(true);
+  await act(() => view.auth.signOut());
+  expect(view.auth.state).toEqual({ status: 'signed-out' });
+  expect(sent.filter((r) => r.method !== 'GET').map((r) => [r.method, r.path, r.auth])).toEqual([
+    ['DELETE', '/api/auth/me/push-token', `Bearer ${session.token}`],
+    ['POST', '/api/auth/logout', `Bearer ${session.token}`],
+  ]);
+});
+
+test('a tap opens the page of a node on the account, and My nodes for any other node', async () => {
+  await start(true);
+  await act(async () => emit(listeners.response, tap('t-1', 'roof-1')));
+  await settle(() => mockRouter.push.mock.calls.length === 1);
+  await act(async () => emit(listeners.response, tap('t-2', 'sold-9')));
+  await settle(() => mockRouter.push.mock.calls.length === 2);
+  expect(mockRouter.push.mock.calls).toEqual([
+    [{ pathname: '/nodes/[id]', params: { id: 'node-7' } }],
+    ['/(tabs)/nodes'],
+  ]);
+});
+
+test('the tap that started the app opens once the session is known, once, and is cleared', async () => {
+  const coldStart = tap('cold-1', 'roof-1');
+  os.getLastNotificationResponse.mockReturnValue(coldStart);
+  await saveSession(session);
+  root = createRoot();
+  // Rendered without waiting: the session is still being restored.
+  act(() => root!.render(app()));
+  expect(view.auth.state).toEqual({ status: 'loading' });
+  expect(os.getLastNotificationResponse).not.toHaveBeenCalled();
+  // iOS hands the same tap to the listener too.
+  emit(listeners.response, coldStart);
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  await settle();
+  expect(mockRouter.push.mock.calls).toEqual([
+    [{ pathname: '/nodes/[id]', params: { id: 'node-7' } }],
+  ]);
+  expect(os.clearLastNotificationResponse).toHaveBeenCalled();
+});
