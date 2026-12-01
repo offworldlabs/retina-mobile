@@ -65,6 +65,13 @@ const NODES_LAYER = 'node-dots';
 
 const CONTROL_SIZE = 44;
 
+// The overlays follow the system text size up to these scales, so every standard size (iOS goes
+// to 1.35x) shows in full. Past them, at the accessibility sizes (iOS goes to 3.57x), a chip or a
+// credit at full size would cover the map it sits on. The status, the one reading on the screen,
+// may double; the credit stops at one and a half, still larger than any text at the default size.
+const CHIP_MAX_FONT_SCALE = 2;
+const CREDIT_MAX_FONT_SCALE = 1.5;
+
 function sameBox(a: FeedBox | null, b: FeedBox | null): boolean {
   if (a === null || b === null) return a === b;
   return a.every((edge, i) => edge === b[i]);
@@ -125,8 +132,12 @@ function chipState(feed: LiveFeedState, offline: boolean): ChipState {
 function StatusChip({ state }: { state: ChipState }) {
   const { colors, spacing, radius } = useTheme();
   return (
+    // Never wider than the space between the corner controls: what does not fit on one line goes
+    // on the next, the count as a whole under the state, the state's words wrapping only when
+    // even the state alone is too wide.
     <View
       style={{
+        maxWidth: '100%',
         alignItems: 'center',
         paddingHorizontal: spacing.lg,
         paddingVertical: spacing.sm,
@@ -141,28 +152,56 @@ function StatusChip({ state }: { state: ChipState }) {
         elevation: 3,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          alignItems: 'center',
+          columnGap: spacing.sm,
+        }}
+      >
         <View
-          style={{
-            width: spacing.md,
-            height: spacing.md,
-            borderRadius: spacing.md / 2,
-            backgroundColor: colors[state.tone],
-          }}
-        />
-        {/* Only the state is a live region: the count changes every second and would be read
-            out every second. */}
-        <ThemedText variant="label" accessibilityLiveRegion="polite">
-          {state.label}
-        </ThemedText>
+          style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}
+        >
+          <View
+            style={{
+              width: spacing.md,
+              height: spacing.md,
+              borderRadius: spacing.md / 2,
+              backgroundColor: colors[state.tone],
+            }}
+          />
+          {/* Only the state is a live region: the count changes every second and would be read
+              out every second. */}
+          <ThemedText
+            variant="label"
+            accessibilityLiveRegion="polite"
+            maxFontSizeMultiplier={CHIP_MAX_FONT_SCALE}
+            style={{ flexShrink: 1 }}
+          >
+            {state.label}
+          </ThemedText>
+        </View>
         {state.count !== null && (
-          <ThemedText variant="label" color="secondary">
+          <ThemedText
+            variant="label"
+            color="secondary"
+            maxFontSizeMultiplier={CHIP_MAX_FONT_SCALE}
+            style={{ flexShrink: 1 }}
+          >
             · {state.count} aircraft
           </ThemedText>
         )}
       </View>
       {state.clipped && (
-        <ThemedText variant="caption" color="secondary" accessibilityLiveRegion="polite">
+        <ThemedText
+          variant="caption"
+          color="secondary"
+          accessibilityLiveRegion="polite"
+          maxFontSizeMultiplier={CHIP_MAX_FONT_SCALE}
+          style={{ textAlign: 'center' }}
+        >
           Zoom in to see every aircraft
         </ThemedText>
       )}
@@ -244,13 +283,19 @@ function Attribution({ basemap, style }: { basemap: BasemapId; style?: ViewStyle
           >
             <ThemedText
               variant="micro"
+              maxFontSizeMultiplier={CREDIT_MAX_FONT_SCALE}
               style={{ color: colors.textPrimary, textDecorationLine: 'underline' }}
             >
               {label}
             </ThemedText>
           </Pressable>
         ) : (
-          <ThemedText key={i} variant="micro" color="secondary">
+          <ThemedText
+            key={i}
+            variant="micro"
+            color="secondary"
+            maxFontSizeMultiplier={CREDIT_MAX_FONT_SCALE}
+          >
             {label}
           </ThemedText>
         ),
@@ -480,7 +525,10 @@ export function LiveMap() {
 
       <SafeAreaView pointerEvents="box-none" style={StyleSheet.absoluteFill}>
         <View pointerEvents="box-none" style={{ flex: 1, padding: spacing.lg }}>
-          <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+          <View
+            pointerEvents="box-none"
+            style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}
+          >
             <View pointerEvents="none" style={{ width: CONTROL_SIZE }} />
             <View pointerEvents="box-none" style={{ flex: 1, alignItems: 'center' }}>
               <StatusChip state={chipState(feed, offline)} />
