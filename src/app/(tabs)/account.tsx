@@ -7,6 +7,7 @@ import { Button, Placeholder, Screen, ThemedText } from '@/components';
 import { Card } from '@/features/account/Card';
 import { DeleteSection } from '@/features/account/DeleteSection';
 import { EmailSection } from '@/features/account/EmailSection';
+import { KeyboardScrollView } from '@/features/account/KeyboardScrollView';
 import { ProfileSection } from '@/features/account/ProfileSection';
 import { SessionsSection } from '@/features/account/SessionsSection';
 import { useTheme } from '@/theme';
@@ -63,7 +64,7 @@ export default function AccountScreen() {
     ]);
 
   return (
-    <Screen title="Account">
+    <KeyboardScrollView title="Account">
       <ProfileSection email={state.email} />
       <EmailSection email={state.email} />
       <SessionsSection email={state.email} />
@@ -80,6 +81,6 @@ export default function AccountScreen() {
       </Card>
       <Button variant="secondary" label="Sign out" onPress={confirmSignOut} />
       <DeleteSection email={state.email} />
-    </Screen>
+    </KeyboardScrollView>
   );
 }

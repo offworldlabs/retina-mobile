@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import { meQuery, updateMyName } from '@/api';
@@ -8,6 +8,7 @@ import { useTheme } from '@/theme';
 
 import { Card } from './Card';
 import { errorTextOf } from './model';
+import { type ViewInstance } from './KeyboardScrollView';
 import { TextField } from './TextField';
 
 /** The longest name the server keeps, in characters once trimmed. */
@@ -25,6 +26,7 @@ export function ProfileSection({ email }: { email: string }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const formRef = useRef<ViewInstance>(null);
 
   const open = () => {
     setDraft(name ?? '');
@@ -79,30 +81,33 @@ export function ProfileSection({ email }: { email: string }) {
         </ThemedText>
         {editing ? (
           <>
-            <TextField
-              label="Display name"
-              value={draft}
-              onChangeText={(text) => {
-                setDraft(text);
-                setError(null);
-              }}
-              onSubmitEditing={() => void save()}
-              editable={!saving}
-              autoFocus
-              autoCapitalize="words"
-              autoComplete="name"
-              returnKeyType="done"
-              error={error}
-            />
-            <ThemedText variant="caption" color="muted">
-              Up to {NAME_MAX_CHARS} characters.
-            </ThemedText>
-            <Button
-              label={saving ? 'Saving…' : 'Save'}
-              accessibilityLabel="Save"
-              disabled={saving}
-              onPress={() => void save()}
-            />
+            <View ref={formRef} style={{ gap: spacing.md }}>
+              <TextField
+                label="Display name"
+                value={draft}
+                onChangeText={(text) => {
+                  setDraft(text);
+                  setError(null);
+                }}
+                onSubmitEditing={() => void save()}
+                editable={!saving}
+                autoFocus
+                autoCapitalize="words"
+                autoComplete="name"
+                returnKeyType="done"
+                error={error}
+                keepVisible={formRef}
+              />
+              <ThemedText variant="caption" color="muted">
+                Up to {NAME_MAX_CHARS} characters.
+              </ThemedText>
+              <Button
+                label={saving ? 'Saving…' : 'Save'}
+                accessibilityLabel="Save"
+                disabled={saving}
+                onPress={() => void save()}
+              />
+            </View>
             <Button variant="secondary" label="Cancel" disabled={saving} onPress={close} />
           </>
         ) : me.isPending ? (

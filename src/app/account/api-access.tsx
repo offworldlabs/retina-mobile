@@ -1,19 +1,17 @@
 import { Stack, useRouter } from 'expo-router';
-import { ActivityIndicator, Platform, ScrollView, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ActivityIndicator, View } from 'react-native';
 
 import { useAuth } from '@/auth';
 import { Button, Placeholder } from '@/components';
 import { ApiAccessCard } from '@/features/account/ApiAccessCard';
 import { ApiKeysCard } from '@/features/account/ApiKeysCard';
+import { KeyboardScrollView } from '@/features/account/KeyboardScrollView';
 import { useTheme } from '@/theme';
 
 export default function ApiAccessScreen() {
   const router = useRouter();
   const { state } = useAuth();
-  const { colors, spacing } = useTheme();
-  const insets = useSafeAreaInsets();
-  const android = Platform.OS === 'android';
+  const { colors } = useTheme();
 
   let body;
   if (state.status === 'loading') {
@@ -31,18 +29,8 @@ export default function ApiAccessScreen() {
     );
   } else {
     body = (
-      <ScrollView
-        style={{ flex: 1, backgroundColor: colors.bgPrimary }}
-        contentInsetAdjustmentBehavior="automatic"
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{
-          padding: spacing.xl,
-          gap: spacing.xl,
-          paddingBottom: spacing.xl + (android ? insets.bottom : 0),
-          paddingLeft: spacing.xl + (android ? insets.left : 0),
-          paddingRight: spacing.xl + (android ? insets.right : 0),
-        }}
-      >
+      // Under the header: no title or top inset, and no tab bar below to inset the bottom.
+      <KeyboardScrollView topInset={false} bottomInset>
         {state.status === 'signed-out' ? (
           <>
             <Placeholder
@@ -57,7 +45,7 @@ export default function ApiAccessScreen() {
             <ApiKeysCard email={state.email} />
           </>
         )}
-      </ScrollView>
+      </KeyboardScrollView>
     );
   }
 

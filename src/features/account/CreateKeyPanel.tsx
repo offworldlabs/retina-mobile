@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Share, View } from 'react-native';
 
 import { createMyKey, myKeysQuery } from '@/api';
@@ -7,6 +7,7 @@ import { Button, ThemedText } from '@/components';
 import { errorTextOf, KEY_NAME_MAX, keyNameError } from '@/features/account/model';
 import { useTheme } from '@/theme';
 
+import { type ViewInstance } from './KeyboardScrollView';
 import { TextField } from './TextField';
 
 type CreatedKey = { name: string; key: string };
@@ -24,6 +25,7 @@ export function CreateKeyPanel({ email, onClose }: { email: string; onClose: () 
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CreatedKey | null>(null);
   const [shareFailed, setShareFailed] = useState(false);
+  const formRef = useRef<ViewInstance>(null);
 
   const create = async () => {
     if (busy) return;
@@ -93,19 +95,26 @@ export function CreateKeyPanel({ email, onClose }: { email: string; onClose: () 
       <ThemedText color="secondary">
         Name it for what will use it. The key is shown once, after you create it.
       </ThemedText>
-      <TextField
-        label="Name"
-        value={name}
-        onChangeText={setName}
-        maxLength={KEY_NAME_MAX}
-        editable={!busy}
-        autoCapitalize="none"
-        autoCorrect={false}
-        error={tried ? keyNameError(name) : null}
-        onSubmitEditing={() => void create()}
-      />
-      {error && <ThemedText color="error">{error}</ThemedText>}
-      <Button label={busy ? 'Creating…' : 'Create'} disabled={busy} onPress={() => void create()} />
+      <View ref={formRef} style={{ gap: spacing.lg }}>
+        <TextField
+          label="Name"
+          value={name}
+          onChangeText={setName}
+          maxLength={KEY_NAME_MAX}
+          editable={!busy}
+          autoCapitalize="none"
+          autoCorrect={false}
+          error={tried ? keyNameError(name) : null}
+          onSubmitEditing={() => void create()}
+          keepVisible={formRef}
+        />
+        {error && <ThemedText color="error">{error}</ThemedText>}
+        <Button
+          label={busy ? 'Creating…' : 'Create'}
+          disabled={busy}
+          onPress={() => void create()}
+        />
+      </View>
       <Button variant="secondary" label="Cancel" disabled={busy} onPress={onClose} />
     </View>
   );
