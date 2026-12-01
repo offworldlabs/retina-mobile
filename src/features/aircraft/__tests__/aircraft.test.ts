@@ -113,7 +113,7 @@ test('with API access, matches any part of a callsign or hex across the view and
   expect(hexes('', 'drone')).toEqual(['pr1a2b']);
 });
 
-test('with API access, asks the data API only while a text or a filter is searched on a screen in view', async () => {
+test('with API access, asks only the data API, and only while a text or a filter is searched on a screen in view', async () => {
   jest.useFakeTimers();
   const fetch = jest.spyOn(globalThis, 'fetch');
   fetch.mockImplementation(async () => json({ aircraft: [] }));
@@ -135,13 +135,22 @@ test('with API access, asks the data API only while a text or a filter is search
   expect(fetch).not.toHaveBeenCalled();
   mockFocused = true;
   await show('', 60_000);
-  expect([network(), fetch.mock.calls.length]).toEqual([0, 13]);
+  expect(fetch).not.toHaveBeenCalled();
   await show('B');
   expect(network()).toBe(1);
   await show('BAW', 45_000);
-  expect(network()).toBe(4);
+  expect([network(), fetch.mock.calls.length]).toEqual([4, 4]);
   await show('', 60_000);
-  expect(network()).toBe(4);
+  expect(fetch).toHaveBeenCalledTimes(4);
+  // A refusal turns the search back to the map's view.
+  fetch.mockImplementation(async (r) =>
+    (r as Request).url.includes('/v1')
+      ? json({ detail: { reason: 'not_entitled', message: 'No access' } }, 403)
+      : json({ aircraft: [] }),
+  );
+  await show('B');
+  await show('B', 10_000);
+  expect([network(), fetch.mock.calls.length]).toEqual([5, 8]);
   act(() => root.unmount());
   fetch.mockRestore();
   jest.useRealTimers();

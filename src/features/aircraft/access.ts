@@ -5,8 +5,8 @@ import { dataAccessQuery, HttpError, queryClient, type DataAccess } from '@/api'
 import { useAuth, type AuthState } from '@/auth';
 import { currentSession } from '@/auth/tokenStore';
 
-// What search covers for the visitor. Everyone searches the map's view; an account with data API
-// access searches the whole network too. The texts are the web's API access page
+// What search covers for the visitor: the map's view, or for an account with data API access the
+// whole network instead. The texts are the web's API access page
 // (dashboard/src/pages/user/ApiAccessPage.tsx in retina-server).
 
 export type AccessReason = 'not_entitled' | 'lapsed' | 'grant_ended';

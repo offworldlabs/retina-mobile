@@ -99,13 +99,14 @@ export function AircraftSearch() {
         <ThemedText variant="caption" color="secondary">
           Type a callsign or hex, or set a filter, to search the whole network.
         </ThemedText>
-      ) : null}
-      <ThemedText variant="caption" color="secondary" accessibilityLiveRegion="polite">
-        {`${scopeLabel} · ${search.results.length} of ${search.total}`}
-      </ThemedText>
+      ) : (
+        <ThemedText variant="caption" color="secondary" accessibilityLiveRegion="polite">
+          {`${scopeLabel} · ${search.results.length} of ${search.total}`}
+        </ThemedText>
+      )}
       {search.scope === 'network' && (filters.type === 'drone' || filters.type === 'aircraft') ? (
         <ThemedText variant="caption" color="secondary">
-          {"Type is known only for aircraft in the map's view, as the data API sends no type."}
+          The data API sends no type, so a whole-network search cannot tell drones from aircraft.
         </ThemedText>
       ) : null}
       {search.offline ? (
@@ -140,7 +141,7 @@ export function AircraftSearch() {
         <ActivityIndicator color={colors.accent} />
       </View>
     );
-  } else if (!stalled) {
+  } else if (!stalled && !search.networkOnSearch) {
     if (searching) {
       empty = (
         <Placeholder
