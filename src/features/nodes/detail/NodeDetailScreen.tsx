@@ -1,6 +1,13 @@
 import { useRouter } from 'expo-router';
-import { useState, type ReactElement, type ReactNode } from 'react';
-import { ActivityIndicator, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import {
+  ActivityIndicator,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  View,
+  type ScrollViewInstance,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { userMessage } from '@/api';
@@ -21,14 +28,20 @@ import { RfCard } from './RfCard';
 
 type Refresh = { refreshing: boolean; onRefresh: () => void };
 
-/** The page's scroll area with its own top row: the root stack draws no header. */
+/**
+ * The page's scroll area with its own top row: the root stack draws no header. Taps on buttons go
+ * through while the keyboard is up. On iOS the keyboard's height is added to the bottom inset, so
+ * the content under it can still be scrolled to; Android resizes the window (adjustResize).
+ */
 function Frame({
   onBack,
   refresh,
+  scrollRef,
   children,
 }: {
   onBack: () => void;
   refresh?: Refresh;
+  scrollRef: RefObject<ScrollViewInstance | null>;
   children: ReactNode;
 }) {
   const { colors, spacing } = useTheme();
@@ -36,8 +49,11 @@ function Frame({
   const android = Platform.OS === 'android';
   return (
     <ScrollView
+      ref={scrollRef}
       style={{ flex: 1, backgroundColor: colors.bgPrimary }}
       contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
       refreshControl={
         refresh ? (
           <RefreshControl
@@ -73,6 +89,7 @@ export function NodeDetailScreen({ nodeId }: { nodeId: string }): ReactElement {
   const [hours, setHours] = useState(DEFAULT_SNR_HOURS);
   const snr = useNodeSnr(detail.node ? email : null, nodeId, hours);
   const [release, setRelease] = useState<{ kind: Release; name: string } | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   const goBack = () => (router.canGoBack() ? router.back() : router.dismissTo('/(tabs)/nodes'));
   const toNodes = () => router.dismissTo('/(tabs)/nodes');
@@ -95,7 +112,7 @@ export function NodeDetailScreen({ nodeId }: { nodeId: string }): ReactElement {
 
   if (state.status === 'signed-out') {
     return (
-      <Frame onBack={goBack}>
+      <Frame onBack={goBack} scrollRef={scrollRef}>
         <Placeholder
           title="Sign in to see your nodes"
           description="Your nodes, their status and recent activity appear here after you sign in."
@@ -110,7 +127,7 @@ export function NodeDetailScreen({ nodeId }: { nodeId: string }): ReactElement {
 
   if (release) {
     return (
-      <Frame onBack={goBack} refresh={refresh}>
+      <Frame onBack={goBack} scrollRef={scrollRef} refresh={refresh}>
         <Heading title={release.name} node={null} />
         <ReleasedCard release={release.kind} onDone={toNodes} />
       </Frame>
@@ -146,7 +163,7 @@ export function NodeDetailScreen({ nodeId }: { nodeId: string }): ReactElement {
       );
     }
     return (
-      <Frame onBack={goBack} refresh={refresh}>
+      <Frame onBack={goBack} scrollRef={scrollRef} refresh={refresh}>
         {content}
       </Frame>
     );
@@ -155,7 +172,7 @@ export function NodeDetailScreen({ nodeId }: { nodeId: string }): ReactElement {
   const title = nodeName(node);
   const warning = positionWarning(node.position_status);
   return (
-    <Frame onBack={goBack} refresh={refresh}>
+    <Frame onBack={goBack} scrollRef={scrollRef} refresh={refresh}>
       <Heading title={title} node={node} />
       {detail.offline ? (
         <Notice tone="warning" text="You are offline. Showing the last update." />
@@ -189,7 +206,12 @@ export function NodeDetailScreen({ nodeId }: { nodeId: string }): ReactElement {
       />
       {detail.analytics ? <PerformancePanel performance={detail.analytics.performance} /> : null}
       <RfCard node={node} />
-      <LabelPrivacyCard node={node} />
+      <LabelPrivacyCard
+        node={node}
+        email={state.email}
+        scrollRef={scrollRef}
+        onGone={() => setRelease({ kind: 'gone', name: title })}
+      />
       <OwnershipCard node={node} onReleased={(kind) => setRelease({ kind, name: title })} />
       <NodeRecords
         report={detail.report}

@@ -11,6 +11,7 @@ import {
 import { api, type ApiClient } from './client';
 import { InvalidResponseError } from './errors';
 import type { RangeBound, RankStatus, SystemConstantBound } from './leaderboard';
+import type { components } from './schema.gen';
 
 // The owner routes (backend/routes/owner.py) declare no response models, so these types follow
 // the server's views (services/owner_views.py, performance_views.py, snr_series.py) and the
@@ -541,6 +542,35 @@ export async function releaseNode(nodeId: string, client: ApiClient = api): Prom
   await client.delete('/api/auth/me/nodes/{node_id}/claim', {
     params: { path: { node_id: nodeId } },
   });
+}
+
+/** One change to a node: the owner's label (null clears it), or whether its location is withheld. */
+export type NodeChange =
+  { name: string | null; location_private?: never } | { location_private: boolean; name?: never };
+
+/**
+ * Makes one change to one of the account's nodes and answers with the node as it now is. A 422
+ * carries the server's reason, written to be shown as it is; a 404 when it is not on the account.
+ */
+export async function editOwnerNode(
+  nodeId: string,
+  change: NodeChange,
+  client: ApiClient = api,
+): Promise<OwnerNode> {
+  // Only the key being changed goes out: the server leaves a key left out as it is. The generated
+  // type marks location_private required because the schema gives it a default.
+  const body = (
+    change.location_private === undefined
+      ? { name: change.name }
+      : { location_private: change.location_private }
+  ) as components['schemas']['NodeEdit'];
+  const data: unknown = await client.patch('/api/auth/me/nodes/{node_id}', {
+    params: { path: { node_id: nodeId } },
+    body,
+  });
+  const node = ownerNodeOf(data);
+  if (!node) throw new InvalidResponseError('PATCH /api/auth/me/nodes/{node_id}: expected a node');
+  return node;
 }
 
 // Each query below is keyed on the account and reads through readForAccount, as myNodesQuery

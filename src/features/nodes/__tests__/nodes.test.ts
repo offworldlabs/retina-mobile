@@ -3,15 +3,18 @@ import { act, createElement } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { createRoot } from 'test-renderer';
 
-import type { OwnerNode, OwnerNodeAnalytics } from '@/api';
+import { ownerNodeQuery, queryClient, type OwnerNode, type OwnerNodeAnalytics } from '@/api';
+import { ownerNodeOf } from '@/api/auth';
 import { consumeClaim, declineClaim, previewClaim, resendClaimLink } from '@/api/claims';
 import { HttpError } from '@/api/errors';
+import { saveSession } from '@/auth/tokenStore';
 
 import { decimate, niceTicks, timeTicks } from '../charts/scale';
 import { bearingSegments } from '../charts/performance';
 import { claimOutcome } from '../claim';
 import { Figures } from '../detail/Figures';
 import { Heading } from '../detail/Heading';
+import { LabelPrivacyCard } from '../detail/LabelPrivacyCard';
 import { claimRow, nodeStatus, resendOutcome } from '../model';
 import { OpenClaims } from '../OpenClaims';
 import { eventView } from '../records/values';
@@ -339,5 +342,60 @@ describe('node page', () => {
     expect(listeners.size).toBe(0);
     subscribe.mockRestore();
     jest.useRealTimers();
+  });
+});
+
+describe('label and privacy', () => {
+  const email = 'owner@example.com';
+  const view = { node_id: 'n1', node_ref: 'ndeabc123def456', status: 'active', label: null };
+  afterEach(() => queryClient.clear());
+
+  /** The card for a public node without a label, every save answered with `answer` over its view. */
+  async function card(answer: Record<string, unknown>) {
+    const server = stubFetch(() => ({
+      status: 200,
+      body: { ...view, location_private: false, ...answer },
+    }));
+    void saveSession({ token: 'a'.repeat(43), email }).catch(() => {});
+    const node = ownerNodeOf({ ...view, location_private: false }) as OwnerNode;
+    const root = createRoot();
+    await act(async () =>
+      root.render(
+        createElement(LabelPrivacyCard, { node, email, scrollRef: { current: null }, onGone() {} }),
+      ),
+    );
+    const find = (id: string) => root.container.queryAll((n) => n.props.testID === id)[0];
+    const press = (id: string) => act(async () => find(id).props.onClick({ nativeEvent: {} }));
+    const sent = async () => {
+      server.restore();
+      const [request, ...more] = server.seen;
+      return [`${request.method} ${new URL(request.url).pathname}`, await request.json(), more];
+    };
+    const row = (title: string) => {
+      const shown = texts(root);
+      return shown.slice(shown.indexOf(title));
+    };
+    return { find, press, sent, row };
+  }
+
+  test('saves the label typed, trimmed, as the only change, and shows it', async () => {
+    const { find, press, sent, row } = await card({ label: 'Roof mast', name: 'Roof mast' });
+    await press('node-label-edit');
+    await act(async () => find('node-label-input').props.onChangeText('  Roof mast  '));
+    await press('node-label-save');
+    expect(await sent()).toEqual(['PATCH /api/auth/me/nodes/n1', { name: 'Roof mast' }, []]);
+    expect(row('Label').slice(0, 2)).toEqual(['Label', 'Roof mast']);
+    expect(row('Label')).toContain('Label saved.');
+    expect(queryClient.getQueryData(ownerNodeQuery(email, 'n1').queryKey)?.label).toBe('Roof mast');
+  });
+
+  test('makes the location private as the only change, and shows it', async () => {
+    const { press, sent, row } = await card({ location_private: true });
+    await press('node-privacy-change');
+    await press('node-privacy-private');
+    await press('node-privacy-save');
+    expect(await sent()).toEqual(['PATCH /api/auth/me/nodes/n1', { location_private: true }, []]);
+    expect(row('Location').slice(0, 2)).toEqual(['Location', 'Private']);
+    expect(row('Location')).toContain('Location is now private.');
   });
 });

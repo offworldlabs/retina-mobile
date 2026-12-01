@@ -17,6 +17,7 @@ export {
   logout,
   myNodesQuery,
   previewMagicLink,
+  readForAccount,
   requestMagicLink,
   type AccountUser,
   type OwnerNode,
@@ -50,6 +51,7 @@ export type { OwnedPolledRadar, OwnerNodeLocation, OwnerNodeRf, PositionStatus }
 export {
   OWNER_QUERY_ROOT,
   configHistoryQuery,
+  editOwnerNode,
   fetchConfigHistory,
   fetchMyAnalytics,
   fetchMyClaims,
@@ -70,6 +72,7 @@ export {
   type ConfigVersion,
   type DelayResidualSource,
   type MyClaim,
+  type NodeChange,
   type NodePerformance,
   type NodeReport,
   type NodeTower,
