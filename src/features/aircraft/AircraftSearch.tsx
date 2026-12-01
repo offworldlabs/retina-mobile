@@ -11,7 +11,7 @@ import { AccessNote } from './AccessNote';
 import { useSearchAccess } from './access';
 import { FilterPanel } from './FilterPanel';
 import { ResultRow } from './ResultRow';
-import { activeFilterCount, NO_FILTERS, type AircraftFilters } from './search';
+import { activeFilterCount, isSearching, NO_FILTERS, type AircraftFilters } from './search';
 import { useAircraftSearch } from './useAircraftSearch';
 
 function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -78,6 +78,7 @@ export function AircraftSearch() {
   const access = useSearchAccess();
   const search = useAircraftSearch(text, filters, access);
   const activeFilters = activeFilterCount(filters);
+  const searching = isSearching(text, filters);
   const hasResults = search.results.length > 0;
   const scopeLabel = search.scope === 'network' ? 'Whole network' : "In the map's view";
   const stalled = search.offline || Boolean(search.error) || search.retryInS !== null;
@@ -94,6 +95,11 @@ export function AircraftSearch() {
       />
       {filtersOpen ? <FilterPanel filters={filters} onChange={setFilters} /> : null}
       <AccessNote access={access} />
+      {search.networkOnSearch ? (
+        <ThemedText variant="caption" color="secondary">
+          Type a callsign or hex, or set a filter, to search the whole network.
+        </ThemedText>
+      ) : null}
       <ThemedText variant="caption" color="secondary" accessibilityLiveRegion="polite">
         {`${scopeLabel} · ${search.results.length} of ${search.total}`}
       </ThemedText>
@@ -135,25 +141,18 @@ export function AircraftSearch() {
       </View>
     );
   } else if (!stalled) {
-    if (text.trim() !== '' || activeFilters > 0) {
+    if (searching) {
       empty = (
         <Placeholder
           title="No aircraft match"
           description="Try another callsign or hex, or clear the filters."
         />
       );
-    } else if (search.scope === 'view') {
+    } else {
       empty = (
         <Placeholder
           title="No aircraft in the map's view"
           description="Move the map to where aircraft are flying, then search again."
-        />
-      );
-    } else {
-      empty = (
-        <Placeholder
-          title="No aircraft in the network right now"
-          description="Aircraft show up here as soon as the nodes pick them up."
         />
       );
     }

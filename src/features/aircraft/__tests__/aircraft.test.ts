@@ -1,8 +1,12 @@
 /// <reference types="jest" />
+import { act, createElement } from 'react';
+import { AppState } from 'react-native';
+import { createRoot } from 'test-renderer';
 import {
   createApiClient,
   fetchNetworkAircraft,
   fetchViewAircraft,
+  QueryProvider,
   type SearchAircraft,
 } from '@/api';
 
@@ -16,6 +20,9 @@ import {
   type AircraftTypeFilter,
 } from '../search';
 import { joinTrack, mergeTrail, simplifyTrack, trackLine, type TrackPoint } from '../track';
+import { useAircraftSearch } from '../useAircraftSearch';
+let mockFocused = true;
+jest.mock('expo-router', () => ({ useIsFocused: () => mockFocused }));
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
 jest.mock('expo-constants', () => ({
@@ -104,6 +111,40 @@ test('with API access, matches any part of a callsign or hex across the view and
   expect(hexes('ffee')).toEqual(['c0ffee']);
   expect(hexes('')).toEqual(['a1b2c3', 'c0ffee', 'pr1a2b']);
   expect(hexes('', 'drone')).toEqual(['pr1a2b']);
+});
+
+test('with API access, asks the data API only while a text or a filter is searched on a screen in view', async () => {
+  jest.useFakeTimers();
+  const fetch = jest.spyOn(globalThis, 'fetch');
+  fetch.mockImplementation(async () => json({ aircraft: [] }));
+  const network = () => fetch.mock.calls.filter(([r]) => (r as Request).url.includes('/v1')).length;
+  function Search({ text }: { text: string }) {
+    useAircraftSearch(text, NO_FILTERS, { kind: 'entitled', maxHistorySpanS: null });
+    return null;
+  }
+  const root = createRoot();
+  const show = async (text: string, ms = 0) => {
+    act(() => root.render(createElement(QueryProvider, null, createElement(Search, { text }))));
+    await act(() => jest.advanceTimersByTimeAsync(ms));
+  };
+  Object.assign(AppState, { currentState: 'background' });
+  await show('BAW', 60_000);
+  mockFocused = false;
+  Object.assign(AppState, { currentState: 'active' });
+  await show('BAW', 60_000);
+  expect(fetch).not.toHaveBeenCalled();
+  mockFocused = true;
+  await show('', 60_000);
+  expect([network(), fetch.mock.calls.length]).toEqual([0, 13]);
+  await show('B');
+  expect(network()).toBe(1);
+  await show('BAW', 45_000);
+  expect(network()).toBe(4);
+  await show('', 60_000);
+  expect(network()).toBe(4);
+  act(() => root.unmount());
+  fetch.mockRestore();
+  jest.useRealTimers();
 });
 
 test('filters to radar-detected aircraft by flight level, speed, type and anomaly, and matches text', () => {

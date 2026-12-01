@@ -16,6 +16,7 @@ import { useAppActive } from '@/features/map/useLiveAircraft';
 
 import { noteApiRefusal, refusalOf, type SearchAccess } from './access';
 import {
+  isSearching,
   searchEntriesOf,
   searchResultsOf,
   WHOLE_NETWORK,
@@ -28,7 +29,10 @@ import {
 export type SearchScope = 'view' | 'network';
 
 export type AircraftSearchState = {
+  /** What the results cover: the whole network while an account with API access searches. */
   scope: SearchScope;
+  /** The account searches the whole network once there is a text or a filter; none yet. */
+  networkOnSearch: boolean;
   results: readonly SearchResult[];
   /** Aircraft in the sources before the text and the filters. */
   total: number;
@@ -102,13 +106,14 @@ function resolveView(
 /**
  * Aircraft matching `text` and `filters`, the web map's way. Everyone searches the map's last view,
  * asked when the screen comes into focus and every 5 s. With API access the whole network is
- * searched too: the data API's whole feed, asked every 15 s and never for a text, joined to the
- * view by the map's identity, the view's row winning. The text and the filters are applied on the
- * device to what the sources last answered, so typing asks nothing and shows no stale answer.
- * Nothing is asked while the calling screen is out of focus or the app is in the background, and a
- * request under way then is cancelled. A refusal turns the account's access off and the search
- * back to the view; a rate limit keeps the last answer and waits as long as the server asked,
- * counting down only while the screen is in focus.
+ * searched too, once there is a text or a filter: the data API's whole feed, asked then and every
+ * 15 s while the search lasts, never for a text, and joined to the view by the map's identity, the
+ * view's row winning; with neither, the list is the map's view. The text and the filters are
+ * applied on the device to what the sources last answered, so typing asks nothing and shows no
+ * stale answer. Nothing is asked while the calling screen is out of focus or the app is in the
+ * background, and a request under way then, or when the search ends, is cancelled. A refusal turns
+ * the account's access off and the search back to the view; a rate limit keeps the last answer and
+ * waits as long as the server asked, counting down only while the screen is in focus.
  */
 export function useAircraftSearch(
   text: string,
@@ -125,7 +130,9 @@ export function useAircraftSearch(
   const [pause, setPause] = useState<Pause | null>(null);
 
   const refusedLately = pause !== null && !pause.rateLimited;
-  const scope: SearchScope = access.kind === 'entitled' && !refusedLately ? 'network' : 'view';
+  const networkOpen = access.kind === 'entitled' && !refusedLately;
+  const searching = isSearching(text, filters);
+  const scope: SearchScope = networkOpen && searching ? 'network' : 'view';
   const paused = pause !== null;
   const networkOn = active && scope === 'network' && !paused;
 
@@ -174,6 +181,9 @@ export function useAircraftSearch(
       }
     },
     enabled: networkOn,
+    // Out of the search, the answer is let go like an unmounted one: a search started again within
+    // KEEP_MS shows it until the fresh answer lands, a later one waits for the fresh answer.
+    subscribed: scope === 'network',
     refetchInterval: networkOn ? NETWORK_REFRESH_MS : false,
     staleTime: 0,
     gcTime: KEEP_MS,
@@ -217,6 +227,7 @@ export function useAircraftSearch(
   const rateLimited = scope === 'network' && pause !== null && pause.rateLimited;
   return {
     scope,
+    networkOnSearch: networkOpen && !searching,
     results,
     total,
     loading: !offline && (viewWaiting || networkWaiting),

@@ -41,6 +41,11 @@ export function activeFilterCount(filters: AircraftFilters): number {
   return count;
 }
 
+/** Whether anything is searched: a text other than blanks, or a filter set. */
+export function isSearching(text: string, filters: AircraftFilters): boolean {
+  return text.trim() !== '' || activeFilterCount(filters) > 0;
+}
+
 /** A bound as the web reads its input: '' is none, anything else is Number(text). */
 const boundOf = (text: string) => (text === '' ? null : Number(text));
 
@@ -89,9 +94,14 @@ export function matchesText(aircraft: SearchAircraft, text: string): boolean {
 
 /**
  * The data API query search sends: no filter at all, so the answer is the whole real feed, the same
- * for every text and filter. The server matches otherwise than the web (a whole hex, the start of
- * an ADS-B callsign, no altitude or speed never in a range), so the web's match is applied to the
- * rows on the device instead.
+ * for every text and filter. No filter of the server's keeps every aircraft the web's match keeps
+ * (services/live_search.py in retina-server), so the web's match is applied on the device instead:
+ * - hex and callsign take a whole hex and the start of an ADS-B callsign, not any part of either;
+ * - an altitude bound drops a row with no altitude, which the web reads as flight level 0, and
+ *   reads 'ground' as 0 ft, which the web never filters out;
+ * - a lowest speed keeps every row the web keeps, but the server drops rows before the freshest of
+ *   each aircraft is picked (searchEntriesOf), so an aircraft whose freshest row is too slow would
+ *   show by an older one.
  */
 export const WHOLE_NETWORK: Readonly<NetworkAircraftQuery> = {};
 
