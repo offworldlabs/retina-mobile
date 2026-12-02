@@ -68,11 +68,15 @@ export function ResultRow({ result }: { result: SearchResult }) {
         backgroundColor: pressed ? colors.bgCardHover : colors.bgCard,
       })}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
+      {/* At large text sizes the hex wraps under the callsign instead of squeezing it out; a hex
+          wider than the row is cut in the middle rather than split across lines. */}
+      <View
+        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md }}
+      >
         <ThemedText variant="heading" numberOfLines={1} style={{ flexShrink: 1 }}>
           {name}
         </ThemedText>
-        <ThemedText variant="mono" color="secondary">
+        <ThemedText variant="mono" color="secondary" numberOfLines={1} ellipsizeMode="middle">
           {hex}
         </ThemedText>
       </View>
