@@ -97,7 +97,6 @@ export function AircraftSearch() {
       <SearchField value={text} onChange={setText} />
       <Button
         label={activeFilters > 0 ? `Filters · ${activeFilters}` : 'Filters'}
-        accessibilityLabel="Filters"
         accessibilityState={{ expanded: filtersOpen }}
         variant="secondary"
         onPress={() => setFiltersOpen((open) => !open)}

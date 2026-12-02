@@ -1,6 +1,7 @@
 /// <reference types="jest" />
 import { act, createElement } from 'react';
 import { AppState } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 import {
   createApiClient,
@@ -12,6 +13,7 @@ import {
 } from '@/api';
 
 import { refusalOf, searchAccessOf } from '../access';
+import { AircraftSearch } from '../AircraftSearch';
 import {
   activeFilterCount,
   NO_FILTERS,
@@ -23,7 +25,15 @@ import {
 import { joinTrack, mergeTrail, simplifyTrack, trackLine, type TrackPoint } from '../track';
 import { useAircraftSearch } from '../useAircraftSearch';
 let mockFocused = true;
-jest.mock('expo-router', () => ({ useIsFocused: () => mockFocused }));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useIsFocused: () => mockFocused,
+  useRouter: () => ({}),
+}));
+jest.mock('@/auth', () => ({
+  ...jest.requireActual('@/auth'),
+  useAuth: () => ({ state: { status: 'signed-out' } }),
+}));
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
 jest.mock('expo-constants', () => ({
@@ -270,6 +280,27 @@ test('filters to radar-detected aircraft by flight level, speed, type and anomal
       drone: false,
     },
   ]);
+});
+
+test('a screen reader hears the filter count the Filters button shows', async () => {
+  const fetch = jest
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => json({ aircraft: [] }));
+  const insets = { top: 0, left: 0, right: 0, bottom: 0 };
+  const initialMetrics = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets };
+  const screen = createElement(QueryProvider, null, createElement(AircraftSearch));
+  const root = createRoot();
+  await act(async () => root.render(createElement(SafeAreaProvider, { initialMetrics }, screen)));
+  const press = (label: string) =>
+    act(async () => labelled(label)?.props.onClick({ nativeEvent: {} }));
+  const labelled = (label: string) =>
+    root.container.queryAll((node) => node.props.accessibilityLabel === label)[0];
+  await press('Filters');
+  await press('Drones');
+  expect(labelled('Filters · 1')?.props.accessibilityRole).toBe('button');
+  act(() => root.unmount());
+  queryClient.clear();
+  fetch.mockRestore();
 });
 
 test('tells what search covers from the session, the account access and refusals', async () => {
