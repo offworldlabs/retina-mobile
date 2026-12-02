@@ -51,7 +51,11 @@ export default function ApiAccessScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ headerShown: true, title: 'API access' }} />
+      {/* The screen opens from the Account tab; without a back title iOS shows the tab group's
+          route name. */}
+      <Stack.Screen
+        options={{ headerShown: true, title: 'API access', headerBackTitle: 'Account' }}
+      />
       {body}
     </>
   );
