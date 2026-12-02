@@ -74,10 +74,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   orientation: 'portrait',
   userInterfaceStyle: 'automatic',
   platforms: ['ios', 'android'],
+  // The icons and splash images are generated from assets/icon/retina-icon.svg by `npm run icons`.
   icon: './assets/images/icon.png',
   ios: {
     bundleIdentifier: APP_ID,
-    icon: './assets/expo.icon',
+    icon: './assets/retina.icon',
     ...(iosLinkHost && { associatedDomains: [`applinks:${iosLinkHost}`] }),
     privacyManifests: PRIVACY_MANIFEST,
     // HTTPS through the system and the Keychain are the only encryption the app uses, both
@@ -87,7 +88,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: APP_ID,
     adaptiveIcon: {
-      backgroundColor: '#E6F4FE',
       foregroundImage: './assets/images/android-icon-foreground.png',
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
@@ -152,8 +152,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         backgroundColor: '#f1f5f9',
         image: './assets/images/splash-icon.png',
-        imageWidth: 76,
-        dark: { backgroundColor: '#0d1b2a' },
+        imageWidth: 240,
+        dark: { image: './assets/images/splash-icon-dark.png', backgroundColor: '#0d1b2a' },
       },
     ],
   ],

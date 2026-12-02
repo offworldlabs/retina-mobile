@@ -19,7 +19,8 @@
     "native:clean": "expo prebuild --clean",
     "api:pull": "node scripts/openapi.mjs pull",
     "api:types": "node scripts/openapi.mjs types",
-    "api:check": "node scripts/openapi.mjs check"
+    "api:check": "node scripts/openapi.mjs check",
+    "icons": "node scripts/icons.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.1",
