@@ -6,7 +6,10 @@ import { useTheme } from '@/theme';
 
 export type CardProps = {
   title: string;
-  /** Shown at the right of the title, such as a button for the whole card. */
+  /**
+   * Shown at the right of the title, such as a button for the whole card, or under it when the
+   * two do not fit on one line.
+   */
   action?: ReactNode;
   children?: ReactNode;
 };
@@ -25,8 +28,16 @@ export function Card({ title, action, children }: CardProps) {
         backgroundColor: colors.bgCard,
       }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
-        <ThemedText variant="heading" accessibilityRole="header" style={{ flex: 1 }}>
+      {/* The title takes the space the action leaves; at large text sizes, where both do not
+          fit, the action wraps onto its own line instead of squeezing the title. */}
+      <View
+        style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md }}
+      >
+        <ThemedText
+          variant="heading"
+          accessibilityRole="header"
+          style={{ flexGrow: 1, flexShrink: 1 }}
+        >
           {title}
         </ThemedText>
         {action}

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, useWindowDimensions, View } from 'react-native';
 
 import { mySessionsQuery, revokeMySession, revokeOtherSessions } from '@/api';
 import { Button, ThemedText } from '@/components';
@@ -10,6 +10,12 @@ import { Card } from './Card';
 import { errorTextOf, revokedOthersMessage, sessionRowsOf, type SessionRow } from './model';
 
 const DASH = '—';
+
+/** Width of the detail labels' column, in points at the default text size. */
+const LABEL_COLUMN_WIDTH = 84;
+
+/** The text scale up to which the longest label, "Last active", fits that column on one line. */
+const LABEL_COLUMN_MAX_SCALE = 1.5;
 
 /** What the busy state names when every other session is being signed out. */
 const OTHERS = 'others';
@@ -191,15 +197,23 @@ export function SessionsSection({ email }: { email: string }) {
 
 function Detail({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   const { spacing } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  // Past the scale where the longest label fills the column, each label sits over its value
+  // with the full width, so no word breaks inside the column.
+  const stacked = fontScale > LABEL_COLUMN_MAX_SCALE;
   return (
-    <View style={{ flexDirection: 'row', gap: spacing.md }}>
-      <ThemedText variant="caption" color="muted" style={{ width: 84 }}>
+    <View style={stacked ? { gap: spacing.xs } : { flexDirection: 'row', gap: spacing.md }}>
+      <ThemedText
+        variant="caption"
+        color="muted"
+        style={stacked ? undefined : { width: LABEL_COLUMN_WIDTH }}
+      >
         {label}
       </ThemedText>
       <ThemedText
         variant={mono ? 'mono' : 'caption'}
         color="secondary"
-        style={{ flex: 1 }}
+        style={stacked ? undefined : { flex: 1 }}
         selectable
       >
         {value}
