@@ -38,7 +38,7 @@ Count: 26 characters. Limit: 30 characters.
 ### Promotional text
 
 ```text
-A passive radar network run by volunteers. Watch the aircraft it tracks on a map, and get an alert when one of your own nodes goes offline or comes back.
+A community-powered passive radar network. Watch the aircraft it tracks on a map, and get an alert when one of your own nodes goes offline or comes back.
 ```
 
 Count: 153 characters. Limit: 170 characters.
@@ -46,7 +46,7 @@ Count: 153 characters. Limit: 170 characters.
 ### Description
 
 ```text
-RETINA is a passive radar network built by volunteers. Each volunteer runs a small receive node that listens for ordinary broadcast signals reflected off aircraft, and the network combines what many nodes detect into aircraft tracks. This app shows those tracks and helps node owners look after their nodes.
+RETINA is a community-powered passive radar network. Each node is a small receiver, hosted by a member of the community, that listens for ordinary broadcast signals reflected off aircraft. The network combines what many nodes detect into aircraft tracks. This app shows those tracks and helps node owners look after their nodes.
 
 The map
 The map shows the aircraft the network is tracking, with markers for the nodes. Tap an aircraft to see its altitude, ground speed, track and source, and which nodes saw it. Tap a node marker to see the nodes at that site and whether they are online. Switch between a light, muted, dark or OpenStreetMap basemap. The map works without signing in.
@@ -61,20 +61,20 @@ Alerts
 Turn on push notifications to hear when one of your nodes goes offline or comes back online. You can mute each node separately.
 
 Account
-Sign in with a link sent to your email. There is no password. A link works once and expires after 15 minutes. In the Account tab you can set a display name, change your sign-in address, see the devices you are signed in on and sign them out, create and revoke keys for the data API, and delete your account.
+Sign in with a link sent to your email. There is no password. A link works once and expires after 15 minutes. In the Account tab you can set a display name, change your sign-in address, see the devices you are signed in on and sign them out, and delete your account. With data API access you can also create and revoke keys.
 
 RETINA follows your phone's light or dark setting. Map data © OpenStreetMap contributors and © CARTO.
 ```
 
-Count: 1990 characters. Limit: 4000 characters.
+Count: 2028 characters. Limit: 4000 characters.
 
 ### Keywords
 
 ```text
-flight,plane,tracker,volunteer,node,receiver,signal,detection,sky,airspace,alerts,network,drone
+flight,plane,tracker,adsb,node,receiver,signal,detection,sky,airspace,alerts,network,drone
 ```
 
-Count: 95 characters, 95 bytes. Limit: 100 bytes.
+Count: 90 characters, 90 bytes. Limit: 100 bytes.
 
 Comma separated, no spaces after commas, no word from the name and none from the subtitle.
 
@@ -91,15 +91,15 @@ Count: 6 characters. Limit: 30 characters.
 ### Short description
 
 ```text
-Map of aircraft tracked by a volunteer passive radar network, with node alerts.
+Aircraft map from a community-powered passive radar network, with node alerts.
 ```
 
-Count: 79 characters. Limit: 80 characters.
+Count: 78 characters. Limit: 80 characters.
 
 ### Full description
 
 ```text
-RETINA is a passive radar network built by volunteers. Each volunteer runs a small receive node that listens for ordinary broadcast signals reflected off aircraft, and the network combines what many nodes detect into aircraft tracks. This app shows those tracks and helps node owners look after their nodes.
+RETINA is a community-powered passive radar network. Each node is a small receiver, hosted by a member of the community, that listens for ordinary broadcast signals reflected off aircraft. The network combines what many nodes detect into aircraft tracks. This app shows those tracks and helps node owners look after their nodes.
 
 The map
 The map shows the aircraft the network is tracking, with markers for the nodes. Tap an aircraft to see its altitude, ground speed, track and source, and which nodes saw it. Tap a node marker to see the nodes at that site and whether they are online. Switch between a light, muted, dark or OpenStreetMap basemap. The map works without signing in.
@@ -114,12 +114,12 @@ Alerts
 Turn on push notifications to hear when one of your nodes goes offline or comes back online. You can mute each node separately.
 
 Account
-Sign in with a link sent to your email. There is no password. A link works once and expires after 15 minutes. In the Account tab you can set a display name, change your sign-in address, see the devices you are signed in on and sign them out, create and revoke keys for the data API, and delete your account.
+Sign in with a link sent to your email. There is no password. A link works once and expires after 15 minutes. In the Account tab you can set a display name, change your sign-in address, see the devices you are signed in on and sign them out, and delete your account. With data API access you can also create and revoke keys.
 
 RETINA follows your phone's light or dark setting. Map data © OpenStreetMap contributors and © CARTO.
 ```
 
-Count: 1990 characters. Limit: 4000 characters.
+Count: 2028 characters. Limit: 4000 characters.
 
 ## Fields Jehan fills
 
