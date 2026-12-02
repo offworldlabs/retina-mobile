@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { myAccessQuery, myKeysQuery, revokeMyKey } from '@/api';
 import { Button, ThemedText } from '@/components';
@@ -12,8 +12,19 @@ import { CreateKeyPanel } from './CreateKeyPanel';
 
 const statusColor = { Active: 'accent', Revoked: 'error', Paused: 'warning' } as const;
 
+const BEARER_SAMPLE = 'Authorization: Bearer <key>';
+const SOCKET_SAMPLE = '?apikey=<key>';
+
+/**
+ * The text scale up to which "Authorization:", the longest run of the samples with no space to
+ * wrap at, fits one card line on a 320 pt wide screen: its 14 Menlo characters take 219 pt at
+ * scale 2 and the line is 254 pt. Past it the samples leave the sentence for lines of their own.
+ */
+const SAMPLES_INLINE_MAX_SCALE = 2;
+
 export function ApiKeysCard({ email }: { email: string }) {
   const { colors, spacing, radius } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const queryClient = useQueryClient();
   const [creating, setCreating] = useState(false);
   const access = useQuery(myAccessQuery(email));
@@ -109,15 +120,29 @@ export function ApiKeysCard({ email }: { email: string }) {
       }
     >
       <View style={{ gap: spacing.lg }}>
-        <ThemedText color="secondary">
-          {'Send a key as the '}
-          <ThemedText variant="mono">x-apikey</ThemedText>
-          {' header or as '}
-          <ThemedText variant="mono">{'Authorization: Bearer <key>'}</ThemedText>
-          {'; websockets take '}
-          <ThemedText variant="mono">{'?apikey=<key>'}</ThemedText>
-          {'. A key works only while your access is active.'}
-        </ThemedText>
+        {fontScale > SAMPLES_INLINE_MAX_SCALE ? (
+          <View style={{ gap: spacing.md }}>
+            <ThemedText color="secondary">
+              {'Send a key as the '}
+              <ThemedText variant="mono">x-apikey</ThemedText>
+              {' header or as:'}
+            </ThemedText>
+            <CodeLine code={BEARER_SAMPLE} />
+            <ThemedText color="secondary">Websockets take:</ThemedText>
+            <CodeLine code={SOCKET_SAMPLE} />
+            <ThemedText color="secondary">A key works only while your access is active.</ThemedText>
+          </View>
+        ) : (
+          <ThemedText color="secondary">
+            {'Send a key as the '}
+            <ThemedText variant="mono">x-apikey</ThemedText>
+            {' header or as '}
+            <ThemedText variant="mono">{BEARER_SAMPLE}</ThemedText>
+            {'; websockets take '}
+            <ThemedText variant="mono">{SOCKET_SAMPLE}</ThemedText>
+            {'. A key works only while your access is active.'}
+          </ThemedText>
+        )}
         {creating && <CreateKeyPanel email={email} onClose={() => setCreating(false)} />}
         {list}
         {revoke.isError && (
@@ -132,5 +157,23 @@ export function ApiKeysCard({ email }: { email: string }) {
         )}
       </View>
     </Card>
+  );
+}
+
+/**
+ * A code sample on one line that scrolls sideways instead of wrapping, like code blocks in native
+ * apps. A horizontal scroll view leaves its content's width unbounded, so the text is laid out at
+ * its full one-line width and no word in it ever breaks; it stays one text element, read in full.
+ */
+function CodeLine({ code }: { code: string }) {
+  const { colors, spacing, radius } = useTheme();
+  return (
+    <ScrollView
+      horizontal
+      style={{ borderRadius: radius.sm, backgroundColor: colors.bgSunk }}
+      contentContainerStyle={{ padding: spacing.md }}
+    >
+      <ThemedText variant="mono">{code}</ThemedText>
+    </ScrollView>
   );
 }
