@@ -14,6 +14,7 @@ import { bearingSegments } from '../charts/performance';
 import { claimOutcome } from '../claim';
 import { Figures } from '../detail/Figures';
 import { Heading } from '../detail/Heading';
+import { keyboardRevealOffset } from '../detail/keyboard';
 import { LabelPrivacyCard } from '../detail/LabelPrivacyCard';
 import { claimRow, nodeStatus, resendOutcome } from '../model';
 import { OpenClaims } from '../OpenClaims';
@@ -397,5 +398,13 @@ describe('label and privacy', () => {
     expect(await sent()).toEqual(['PATCH /api/auth/me/nodes/n1', { location_private: true }, []]);
     expect(row('Location').slice(0, 2)).toEqual(['Location', 'Private']);
     expect(row('Location')).toContain('Location is now private.');
+  });
+
+  test('scrolls the Save row above the keyboard, never the field under the status bar', () => {
+    const page = { contentTop: 1400, keyboardTop: 500, frameTop: 0, topInset: 52 };
+    // Save 28 under the keyboard, the field low on screen: the whole way, plus the 16 gap.
+    expect(keyboardRevealOffset({ ...page, top: 300, bottom: 528 })).toBe(1144);
+    // Save 184 under it, the field 28 below the status bar: the field stops at the status bar.
+    expect(keyboardRevealOffset({ ...page, top: 80, bottom: 684 })).toBe(1348);
   });
 });

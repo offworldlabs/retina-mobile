@@ -263,7 +263,7 @@ export function LabelPrivacyCard({
   node: OwnerNode;
   /** The account signed in, whose node this is. */
   email: string;
-  /** The page's scroll view, scrolled to keep the label form's buttons above the keyboard. */
+  /** The page's scroll view, scrolled to keep the label field and its buttons above the keyboard. */
   scrollRef: RefObject<ScrollViewInstance | null>;
   onGone: () => void;
 }) {
@@ -300,7 +300,7 @@ export function LabelPrivacyCard({
   const mounted = useRef(false);
   const input = useRef<TextInputInstance>(null);
   const labelButtons = useRef<ComponentRef<typeof View>>(null);
-  const revealLabelButtons = useKeyboardReveal(scrollRef, labelButtons, labelOpen);
+  const revealLabelForm = useKeyboardReveal(scrollRef, input, labelButtons, labelOpen);
 
   useEffect(() => {
     mounted.current = true;
@@ -501,7 +501,7 @@ export function LabelPrivacyCard({
               {labelFailure?.kind === 'failed' ? (
                 <Notice tone="warning" text={labelFailure.message} />
               ) : null}
-              <View ref={labelButtons} onLayout={revealLabelButtons} style={actions}>
+              <View ref={labelButtons} onLayout={revealLabelForm} style={actions}>
                 <Button
                   testID="node-label-save"
                   label={labelSaving ? 'Saving…' : clearing ? 'Clear label' : 'Save'}

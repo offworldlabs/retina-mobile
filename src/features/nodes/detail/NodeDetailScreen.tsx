@@ -1,12 +1,21 @@
 import { useRouter } from 'expo-router';
-import { useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
+import {
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Platform,
   RefreshControl,
   ScrollView,
   View,
   type ScrollViewInstance,
+  type ViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,6 +31,7 @@ import { useTheme } from '@/theme';
 import { Card } from './Card';
 import { Figures, NoFiguresYet } from './Figures';
 import { Heading, positionWarning } from './Heading';
+import { KeyboardFrameContext, type KeyboardFrame } from './keyboard';
 import { LabelPrivacyCard } from './LabelPrivacyCard';
 import { OwnershipCard, ReleasedCard, type Release } from './OwnershipCard';
 import { RfCard } from './RfCard';
@@ -31,7 +41,10 @@ type Refresh = { refreshing: boolean; onRefresh: () => void };
 /**
  * The page's scroll area with its own top row: the root stack draws no header. Taps on buttons go
  * through while the keyboard is up. On iOS the keyboard's height is added to the bottom inset, so
- * the content under it can still be scrolled to; Android resizes the window (adjustResize).
+ * the content under it can still be scrolled to. Android draws edge to edge, so its window no
+ * longer shrinks for the keyboard: the page takes the keyboard's height off its own bottom
+ * instead. A form inside keeps its field and buttons clear of the keyboard with useKeyboardReveal,
+ * which reads where the page is from here.
  */
 function Frame({
   onBack,
@@ -47,36 +60,72 @@ function Frame({
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const android = Platform.OS === 'android';
+  const frameRef = useRef<ViewInstance>(null);
+  // The page's top in window coordinates, where the keyboard's top is given.
+  const [frameTop, setFrameTop] = useState(0);
+  const layoutListeners = useRef(new Set<() => void>());
+  const keyboardFrame = useMemo<KeyboardFrame>(
+    () => ({
+      top: frameTop,
+      topInset: insets.top,
+      onScrollLayout: (listener) => {
+        const listeners = layoutListeners.current;
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    }),
+    [frameTop, insets.top],
+  );
   return (
-    <ScrollView
-      ref={scrollRef}
+    <View
+      ref={frameRef}
       style={{ flex: 1, backgroundColor: colors.bgPrimary }}
-      contentInsetAdjustmentBehavior="automatic"
-      keyboardShouldPersistTaps="handled"
-      automaticallyAdjustKeyboardInsets
-      refreshControl={
-        refresh ? (
-          <RefreshControl
-            refreshing={refresh.refreshing}
-            onRefresh={refresh.onRefresh}
-            tintColor={colors.accent}
-          />
-        ) : undefined
-      }
-      contentContainerStyle={{
-        padding: spacing.xl,
-        gap: spacing.xl,
-        paddingTop: spacing.xl + (android ? insets.top : 0),
-        paddingBottom: spacing.xl + (android ? insets.bottom : 0),
-        paddingLeft: spacing.xl + (android ? insets.left : 0),
-        paddingRight: spacing.xl + (android ? insets.right : 0),
-      }}
+      onLayout={() => frameRef.current?.measureInWindow((_x, y) => setFrameTop(y))}
     >
-      <View style={{ alignSelf: 'flex-start' }}>
-        <Button label="Back" variant="secondary" onPress={onBack} />
-      </View>
-      {children}
-    </ScrollView>
+      <KeyboardAvoidingView
+        // The offset turns the page's own frame into window coordinates, where the keyboard is.
+        behavior="padding"
+        enabled={android}
+        keyboardVerticalOffset={frameTop}
+        style={{ flex: 1 }}
+      >
+        <ScrollView
+          ref={scrollRef}
+          style={{ flex: 1, backgroundColor: colors.bgPrimary }}
+          contentInsetAdjustmentBehavior="automatic"
+          keyboardShouldPersistTaps="handled"
+          automaticallyAdjustKeyboardInsets
+          // Android shrinks the page once the keyboard is up, which gives the scroll more room.
+          onLayout={() => layoutListeners.current.forEach((listener) => listener())}
+          refreshControl={
+            refresh ? (
+              <RefreshControl
+                refreshing={refresh.refreshing}
+                onRefresh={refresh.onRefresh}
+                tintColor={colors.accent}
+              />
+            ) : undefined
+          }
+          contentContainerStyle={{
+            padding: spacing.xl,
+            gap: spacing.xl,
+            paddingTop: spacing.xl + (android ? insets.top : 0),
+            paddingBottom: spacing.xl + (android ? insets.bottom : 0),
+            paddingLeft: spacing.xl + (android ? insets.left : 0),
+            paddingRight: spacing.xl + (android ? insets.right : 0),
+          }}
+        >
+          <KeyboardFrameContext.Provider value={keyboardFrame}>
+            <View style={{ alignSelf: 'flex-start' }}>
+              <Button label="Back" variant="secondary" onPress={onBack} />
+            </View>
+            {children}
+          </KeyboardFrameContext.Provider>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
