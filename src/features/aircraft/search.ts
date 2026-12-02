@@ -41,6 +41,14 @@ export function activeFilterCount(filters: AircraftFilters): number {
   return count;
 }
 
+/**
+ * Whether the type filter tells drones from aircraft, which needs each aircraft's type: the view
+ * frame carries it, the data API does not.
+ */
+export function filtersByType(filters: AircraftFilters): boolean {
+  return filters.type === 'drone' || filters.type === 'aircraft';
+}
+
 /** Whether anything is searched: a text other than blanks, or a filter set. */
 export function isSearching(text: string, filters: AircraftFilters): boolean {
   return text.trim() !== '' || activeFilterCount(filters) > 0;

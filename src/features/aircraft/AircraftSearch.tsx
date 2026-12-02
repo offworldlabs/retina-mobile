@@ -11,7 +11,13 @@ import { AccessNote } from './AccessNote';
 import { useSearchAccess } from './access';
 import { FilterPanel } from './FilterPanel';
 import { ResultRow } from './ResultRow';
-import { activeFilterCount, isSearching, NO_FILTERS, type AircraftFilters } from './search';
+import {
+  activeFilterCount,
+  filtersByType,
+  isSearching,
+  NO_FILTERS,
+  type AircraftFilters,
+} from './search';
 import { useAircraftSearch } from './useAircraftSearch';
 
 function SearchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -81,6 +87,9 @@ export function AircraftSearch() {
   const searching = isSearching(text, filters);
   const hasResults = search.results.length > 0;
   const scopeLabel = search.scope === 'network' ? 'Whole network' : "In the map's view";
+  // The type of the whole network's aircraft is known only for those in the map's view.
+  const typedInView = search.scope === 'network' && filtersByType(filters);
+  const dronesInView = typedInView && filters.type === 'drone';
   const stalled = search.offline || Boolean(search.error) || search.retryInS !== null;
 
   const header = (
@@ -104,9 +113,11 @@ export function AircraftSearch() {
           {`${scopeLabel} · ${search.results.length} of ${search.total}`}
         </ThemedText>
       )}
-      {search.scope === 'network' && (filters.type === 'drone' || filters.type === 'aircraft') ? (
+      {typedInView ? (
         <ThemedText variant="caption" color="secondary">
-          The data API sends no type, so a whole-network search cannot tell drones from aircraft.
+          {dronesInView
+            ? "Drones are found only in the map's view, as the data API sends no type."
+            : "Drones are left out only in the map's view, as the data API sends no type."}
         </ThemedText>
       ) : null}
       {search.offline ? (
@@ -129,7 +140,13 @@ export function AircraftSearch() {
         />
       ) : null}
       {search.clipped ? (
-        <Notice text="Only part of the map's view is searched. Zoom the map in to search all of it." />
+        <Notice
+          text={
+            typedInView
+              ? "Only part of the map's view tells drones apart. Zoom the map in to cover all of it."
+              : "Only part of the map's view is searched. Zoom the map in to search all of it."
+          }
+        />
       ) : null}
     </View>
   );
@@ -145,8 +162,12 @@ export function AircraftSearch() {
     if (searching) {
       empty = (
         <Placeholder
-          title="No aircraft match"
-          description="Try another callsign or hex, or clear the filters."
+          title={dronesInView ? 'No drones match' : 'No aircraft match'}
+          description={
+            dronesInView
+              ? 'Move the map to where drones are flying, try another callsign or hex, or clear the filters.'
+              : 'Try another callsign or hex, or clear the filters.'
+          }
         />
       );
     } else {

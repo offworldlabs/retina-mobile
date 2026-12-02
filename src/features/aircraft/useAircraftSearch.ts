@@ -16,6 +16,7 @@ import { useAppActive } from '@/features/map/useLiveAircraft';
 
 import { noteApiRefusal, refusalOf, type SearchAccess } from './access';
 import {
+  filtersByType,
   isSearching,
   searchEntriesOf,
   searchResultsOf,
@@ -46,7 +47,7 @@ export type AircraftSearchState = {
   offline: boolean;
   /** The network source is rate limited: seconds until it asks again. */
   retryInS: number | null;
-  /** The server cut the map's view down. */
+  /** The server cut down the map's view the search reads. */
   clipped: boolean;
 };
 
@@ -110,9 +111,12 @@ function resolveView(
  * Aircraft matching `text` and `filters`, the web map's way. Without API access the map's last view
  * is searched, asked when the screen comes into focus and every 5 s. With it the whole network is
  * searched instead, once there is a text or a filter: the data API's whole feed, asked then and
- * every 15 s while the search lasts, never for a text; with neither, nothing is asked. The view is
- * never asked for an account with API access, as it carries every aircraft's trail and weighs many
- * times the data API's answer, nor before the access is known. The text and the filters are
+ * every 15 s while the search lasts, never for a text; with neither, nothing is asked. The data API
+ * sends no type, so while the type filter keeps drones or aircraft the map's last view is asked
+ * too, then and every 15 s, and its row for an aircraft wins over the data API's: the type is known
+ * for the aircraft in the map's view, which is all the web's type filter covers. Otherwise the view
+ * is never asked for an account with API access, as it carries every aircraft's trail and weighs
+ * many times the data API's answer, nor before the access is known. The text and the filters are
  * applied on the device to what the source last answered, so typing asks nothing and shows no
  * stale answer. Nothing is asked while the calling screen is out of focus or the app is in the
  * background, and a request under way then, or when its source is let go, is cancelled. A refusal
@@ -139,7 +143,11 @@ export function useAircraftSearch(
   const searching = isSearching(text, filters);
   const scope: SearchScope = networkOpen && searching ? 'network' : 'view';
   const paused = pause !== null;
-  const viewOn = active && viewOpen;
+  // The view types a whole-network search, and waits out the data API's pauses with it.
+  const typing = scope === 'network' && filtersByType(filters);
+  const viewRead = viewOpen || typing;
+  const viewAsked = viewOpen || (typing && !paused);
+  const viewOn = active && viewAsked;
   const networkOn = active && scope === 'network' && !paused;
 
   useEffect(() => {
@@ -161,8 +169,8 @@ export function useAircraftSearch(
       };
     },
     enabled: viewOn,
-    subscribed: viewOpen,
-    refetchInterval: viewOn ? VIEW_REFRESH_MS : false,
+    subscribed: viewRead,
+    refetchInterval: viewOn ? (viewOpen ? VIEW_REFRESH_MS : NETWORK_REFRESH_MS) : false,
     staleTime: 0,
     gcTime: KEEP_MS,
     placeholderData: keepPreviousData,
@@ -207,9 +215,9 @@ export function useAircraftSearch(
     return () => void queryClient.cancelQueries({ queryKey: NETWORK_KEY });
   }, [networkOn, queryClient]);
 
-  const viewEntries = viewOpen ? (view.data?.entries ?? NO_ENTRIES) : NO_ENTRIES;
-  // The data API's rows go under the id the identity knows each hex by: the hex itself, as no view
-  // frame is searched alongside them, or the id an earlier view frame gave it.
+  const viewEntries = viewRead ? (view.data?.entries ?? NO_ENTRIES) : NO_ENTRIES;
+  // The data API's rows go under the id the identity knows each hex by: the one the view frame read
+  // alongside them gives it, as total and results re-run with every view answer, else the hex.
   const networkSource = useMemo<NetworkSource | undefined>(
     () =>
       scope === 'network' && network.data
@@ -228,9 +236,9 @@ export function useAircraftSearch(
 
   const viewWaiting =
     access.kind === 'checking' ||
-    (viewOpen && (view.isPlaceholderData || view.status === 'pending'));
+    (viewAsked && (view.isPlaceholderData || view.status === 'pending'));
   const networkWaiting = scope === 'network' && !paused && network.status === 'pending';
-  const failure = [viewOpen ? view.error : null, scope === 'network' ? network.error : null].find(
+  const failure = [viewRead ? view.error : null, scope === 'network' ? network.error : null].find(
     (error) => error !== null && refusalOf(error) === null,
   );
   const rateLimited = scope === 'network' && pause !== null && pause.rateLimited;
@@ -243,6 +251,6 @@ export function useAircraftSearch(
     error: failure ?? null,
     offline,
     retryInS: rateLimited ? Math.max(1, Math.ceil((pause.until - pause.now) / 1000)) : null,
-    clipped: viewOpen && view.data?.clipped === true,
+    clipped: viewRead && view.data?.clipped === true,
   };
 }

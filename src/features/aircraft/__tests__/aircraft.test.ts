@@ -6,6 +6,7 @@ import {
   createApiClient,
   fetchNetworkAircraft,
   fetchViewAircraft,
+  queryClient,
   QueryProvider,
   type SearchAircraft,
 } from '@/api';
@@ -151,6 +152,50 @@ test('with API access, asks only the data API, and only while a text or a filter
   await show('B');
   await show('B', 10_000);
   expect([network(), fetch.mock.calls.length]).toEqual([5, 8]);
+  act(() => root.unmount());
+  fetch.mockRestore();
+  jest.useRealTimers();
+});
+
+test('with API access, a drone or aircraft filter types the network by the map view, asked every 15 s only while it is on', async () => {
+  // An empty cache: answers left by an earlier test carry times from its own fake clock.
+  queryClient.clear();
+  jest.useFakeTimers();
+  const drone = { hex: 'pr1a2b', lat: 10.53, lon: 20.28, position_source: 'solver_single_node' };
+  const fetch = jest.spyOn(globalThis, 'fetch');
+  // The data API's row carries no type; the view frame's does.
+  fetch.mockImplementation(async (r) =>
+    json({
+      aircraft: [(r as Request).url.includes('/v1') ? drone : { ...drone, target_class: 'drone' }],
+    }),
+  );
+  const views = () => fetch.mock.calls.filter(([r]) => !(r as Request).url.includes('/v1')).length;
+  let hexes: string[] = [];
+  function Search({ type }: { type: AircraftTypeFilter }) {
+    const access = { kind: 'entitled', maxHistorySpanS: null } as const;
+    hexes = useAircraftSearch('', { ...NO_FILTERS, type }, access).results.map((r) => r.hex);
+    return null;
+  }
+  const root = createRoot();
+  const show = async (type: AircraftTypeFilter, ms = 0) => {
+    act(() => root.render(createElement(QueryProvider, null, createElement(Search, { type }))));
+    await act(() => jest.advanceTimersByTimeAsync(ms));
+  };
+  Object.assign(AppState, { currentState: 'background' });
+  await show('drone', 60_000);
+  mockFocused = false;
+  Object.assign(AppState, { currentState: 'active' });
+  await show('drone', 60_000);
+  expect(fetch).not.toHaveBeenCalled();
+  mockFocused = true;
+  await show('multinode', 30_000);
+  expect(views()).toBe(0);
+  await show('drone', 30_000);
+  expect([views(), hexes]).toEqual([3, ['pr1a2b']]);
+  await show('aircraft');
+  expect(hexes).toEqual([]);
+  await show('all', 60_000);
+  expect(views()).toBe(3);
   act(() => root.unmount());
   fetch.mockRestore();
   jest.useRealTimers();
