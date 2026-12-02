@@ -1,20 +1,30 @@
-import { View } from 'react-native';
+import { View, type ViewStyle } from 'react-native';
 
 import type { OwnerNodeAnalytics } from '@/api';
 import { ThemedText } from '@/components';
 import { TrustReputationChart } from '@/features/nodes/charts';
 import { formatDb, formatPercent, formatScore } from '@/features/nodes/model';
+import { useTileSizing } from '@/features/nodes/OverviewStats';
 import { useTheme } from '@/theme';
 import { Card, Row } from './Card';
 import { formatDuration, numberOr0 } from './format';
 
-function Tile({ label, value }: { label: string; value: string }) {
+function Tile({
+  label,
+  value,
+  sizing,
+}: {
+  label: string;
+  value: string;
+  sizing: ViewStyle | null;
+}) {
   const { colors, spacing, radius } = useTheme();
   return (
     <View
       style={{
         flexGrow: 1,
         flexBasis: '45%',
+        ...sizing,
         gap: spacing.xs,
         padding: spacing.lg,
         borderRadius: radius.md,
@@ -39,13 +49,19 @@ export function Figures({ analytics }: { analytics: OwnerNodeAnalytics }) {
   const reputation: OwnerNodeAnalytics['reputation'] = analytics.reputation ?? {};
   const area: OwnerNodeAnalytics['detection_area'] | null = analytics.detection_area ?? null;
   const detections = numberOr0(metrics.total_detections) || numberOr0(area?.n_detections);
+  const tiles = [
+    { label: 'Total Frames', value: numberOr0(metrics.total_frames).toLocaleString() },
+    { label: 'Total Detections', value: detections.toLocaleString() },
+    { label: 'Total Tracks', value: numberOr0(metrics.total_tracks).toLocaleString() },
+    { label: 'Avg SNR', value: formatDb(numberOr0(metrics.avg_snr)) },
+  ];
+  const sizing = useTileSizing(tiles, 'caption', 2 * spacing.lg + 2);
   return (
     <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg }}>
-        <Tile label="Total Frames" value={numberOr0(metrics.total_frames).toLocaleString()} />
-        <Tile label="Total Detections" value={detections.toLocaleString()} />
-        <Tile label="Total Tracks" value={numberOr0(metrics.total_tracks).toLocaleString()} />
-        <Tile label="Avg SNR" value={formatDb(numberOr0(metrics.avg_snr))} />
+        {tiles.map(({ label, value }) => (
+          <Tile key={label} label={label} value={value} sizing={sizing} />
+        ))}
       </View>
       <Card title="Trust & Reputation">
         <TrustReputationChart summary={analytics} />

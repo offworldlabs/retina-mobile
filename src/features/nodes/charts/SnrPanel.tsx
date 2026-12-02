@@ -1,10 +1,11 @@
 import { useState, type ReactElement } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import { userMessage, type SnrSeries } from '@/api';
 import { ThemedText } from '@/components';
 import { Notice } from '@/features/network';
 import { useNow } from '@/features/nodes/clock';
+import { LABEL_EM } from '@/features/nodes/OverviewStats';
 import { useTheme } from '@/theme';
 import { ChartCard } from './BarChart';
 import { clock, dayLabel } from './scale';
@@ -50,9 +51,18 @@ function useLoadedAt(series: SnrSeries | null, now: number): number | null {
 }
 
 function HoursSwitch({ hours, onChange }: { hours: number; onChange: (hours: number) => void }) {
-  const { colors, spacing, radius } = useTheme();
+  const { colors, spacing, radius, type } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  // At larger text sizes every switch starts as wide as the longest label needs, so
+  // the switches wrap onto more rows instead of breaking a label; on one row they
+  // share it evenly, as at the default size.
+  const large = fontScale > 1;
+  const longest = `${Math.max(...SNR_HOURS)} h`.length * LABEL_EM * (type.label.fontSize ?? 0);
+  const basis = Math.ceil(longest * fontScale) + 2 * spacing.md + 2;
   return (
-    <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+    <View
+      style={{ flexDirection: 'row', gap: spacing.sm, ...(large ? { flexWrap: 'wrap' } : null) }}
+    >
       {SNR_HOURS.map((option) => {
         const selected = option === hours;
         const text = `${option} h`;
@@ -66,7 +76,9 @@ function HoursSwitch({ hours, onChange }: { hours: number; onChange: (hours: num
               if (!selected) onChange(option);
             }}
             style={({ pressed }) => ({
-              flex: 1,
+              ...(large
+                ? { flexGrow: 1, flexShrink: 1, flexBasis: basis, paddingHorizontal: spacing.md }
+                : { flex: 1 }),
               minHeight: 44,
               alignItems: 'center',
               justifyContent: 'center',
@@ -84,7 +96,8 @@ function HoursSwitch({ hours, onChange }: { hours: number; onChange: (hours: num
               variant="label"
               style={{ color: selected ? colors.accentInk : colors.textPrimary }}
             >
-              {text}
+              {/* A no-break space keeps the number and its unit on one line. */}
+              {`${option}\u00a0h`}
             </ThemedText>
           </Pressable>
         );

@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 
 import type { OwnerAnalytics, OwnerNode } from '@/api';
 import { ThemedText } from '@/components';
@@ -20,10 +20,20 @@ import { useTheme } from '@/theme';
 /** How often "last heard" is read again, as on the node page. */
 const CLOCK_MS = 15_000;
 
+/** A label with its value beside it; at larger text sizes the value wraps under the
+ *  label when both do not fit, so neither is squeezed into breaking. */
 function Fact({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   const { spacing } = useTheme();
+  const { fontScale } = useWindowDimensions();
   return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: spacing.lg }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        gap: spacing.lg,
+        ...(fontScale > 1 ? { flexWrap: 'wrap' } : null),
+      }}
+    >
       <ThemedText variant="caption" color="secondary">
         {label}
       </ThemedText>
@@ -44,6 +54,7 @@ export function MyNodeRow({
   const router = useRouter();
   const { colors, spacing, radius } = useTheme();
   const now = useNow(CLOCK_MS);
+  const { fontScale } = useWindowDimensions();
   const name = nodeName(node);
   const status = nodeStatus(node.status);
   const toneColor: Record<StatusTone, string> = {
@@ -113,7 +124,9 @@ export function MyNodeRow({
           </View>
         )}
       </View>
-      <ThemedText variant="heading" numberOfLines={1}>
+      {/* One line at the default size, as the list always showed it; larger text wraps
+          the whole name, breaking a long id at its hyphens. */}
+      <ThemedText variant="heading" numberOfLines={fontScale > 1 ? undefined : 1}>
         {name}
       </ThemedText>
       <View style={{ gap: spacing.xs }}>

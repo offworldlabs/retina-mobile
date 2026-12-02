@@ -1,10 +1,10 @@
 import { useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { Pressable, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import type { OwnerAnalytics, OwnerNode, OwnerSummary } from '@/api';
 import { ThemedText } from '@/components';
 import { nodeName, nodeStatus, positionProblem, summaryFor } from './model';
-import { useTheme } from '@/theme';
+import { useTheme, type TypeVariant } from '@/theme';
 
 const POSITION_EXPLANATION =
   'Detections from this node are counted and archived. It needs a position before they can be placed on the map or contribute to solves.';
@@ -18,13 +18,56 @@ export function trackCount(summary: OwnerSummary | null): number {
   return summary?.metrics?.total_tracks || 0;
 }
 
-function StatCard({ title, value }: { title: string; value: string }) {
+/** How wide a character of the system font runs at most, as a share of the font
+ *  size: a bold figure digit 0.66, a letter of a label word up to 0.69 (the capitals
+ *  of SNR). Widths counted from these stay at or above what the labels and values
+ *  shown here take on screen. */
+const FIGURE_EM = 0.67;
+export const LABEL_EM = 0.7;
+
+/**
+ * How a grid's tiles size when the text is larger than the default: each starts as
+ * wide as the longest label word and the widest whole value of the grid need at that
+ * size, so tiles that no longer fit two to a row stack one per row instead of
+ * breaking a word or a number. A tile still takes at least the default share of the
+ * row and never more than the row. At the default size or smaller, nothing changes.
+ * `chrome` is a tile's side paddings and borders together.
+ */
+export function useTileSizing(
+  tiles: readonly { label: string; value: string }[],
+  labelVariant: TypeVariant,
+  chrome: number,
+): ViewStyle | null {
+  const { fontScale } = useWindowDimensions();
+  const { type } = useTheme();
+  if (fontScale <= 1) return null;
+  const labelSize = type[labelVariant].fontSize ?? 0;
+  const valueSize = type.figure.fontSize ?? 0;
+  const text = Math.max(
+    ...tiles.flatMap(({ label, value }) => [
+      ...label.split(' ').map((word) => word.length * LABEL_EM * labelSize),
+      value.length * FIGURE_EM * valueSize,
+    ]),
+  );
+  return { flexBasis: Math.ceil(text * fontScale) + chrome, minWidth: '45%', maxWidth: '100%' };
+}
+
+function StatCard({
+  title,
+  value,
+  sizing,
+}: {
+  title: string;
+  value: string;
+  sizing: ViewStyle | null;
+}) {
   const { colors, spacing, radius } = useTheme();
   return (
     <View
       style={{
         flexGrow: 1,
         flexBasis: '45%',
+        ...sizing,
         padding: spacing.xl,
         gap: spacing.sm,
         borderRadius: radius.md,
@@ -44,6 +87,7 @@ function StatCard({ title, value }: { title: string; value: string }) {
 function AttentionRow({ node, problem }: { node: OwnerNode; problem: string }) {
   const router = useRouter();
   const { spacing } = useTheme();
+  const { fontScale } = useWindowDimensions();
   const name = nodeName(node);
   return (
     <Pressable
@@ -57,7 +101,7 @@ function AttentionRow({ node, problem }: { node: OwnerNode; problem: string }) {
         paddingVertical: spacing.md,
       }}
     >
-      <ThemedText variant="heading" numberOfLines={1}>
+      <ThemedText variant="heading" numberOfLines={fontScale > 1 ? undefined : 1}>
         {name}
       </ThemedText>
       <ThemedText variant="caption" color="warning">
@@ -84,12 +128,18 @@ export function OverviewStats({
     const problem = positionProblem(node.position_status);
     return problem ? [{ node, problem }] : [];
   });
+  const tiles = [
+    { label: 'Nodes Online', value: `${online} / ${nodes.length}` },
+    { label: 'Frame Detections', value: detections.toLocaleString() },
+    { label: 'Tracks', value: tracks.toLocaleString() },
+  ];
+  const sizing = useTileSizing(tiles, 'label', 2 * spacing.xl + 2);
   return (
     <>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg }}>
-        <StatCard title="Nodes Online" value={`${online} / ${nodes.length}`} />
-        <StatCard title="Frame Detections" value={detections.toLocaleString()} />
-        <StatCard title="Tracks" value={tracks.toLocaleString()} />
+        {tiles.map(({ label, value }) => (
+          <StatCard key={label} title={label} value={value} sizing={sizing} />
+        ))}
       </View>
       {attention.length > 0 && (
         <View
