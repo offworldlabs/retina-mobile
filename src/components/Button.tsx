@@ -45,6 +45,7 @@ export function Button({
     >
       <ThemedText
         variant="heading"
+        display
         style={{ color: primary ? colors.accentInk : colors.textPrimary }}
       >
         {label}

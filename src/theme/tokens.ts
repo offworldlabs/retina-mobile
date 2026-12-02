@@ -2,7 +2,7 @@
 // packages/shared/css/tokens.css in retina-server (light :root block, dark block).
 // Spacing and type sizes follow the literal px values the dashboard uses, with
 // body and label text enlarged for phones.
-import { Platform, type TextStyle } from 'react-native';
+import { Platform, type TextProps, type TextStyle } from 'react-native';
 
 export type ColorScheme = 'light' | 'dark';
 
@@ -93,4 +93,15 @@ export const type: Record<TypeVariant, TextStyle> = {
     lineHeight: 20,
     fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
   },
+};
+
+// React Native grows every font by one factor per iOS text size, 3.571 at the largest
+// accessibility size, while iOS grows its large text styles far less: Title 1 goes from 28 to
+// 58 pt and Subheadline from 15 to 49 pt (Apple HIG, Typography, Dynamic Type sizes).
+/** The iOS text style a display variant (screen title, button label) grows with. */
+export const dynamicTypeRamps: Partial<
+  Record<TypeVariant, NonNullable<TextProps['dynamicTypeRamp']>>
+> = {
+  title: 'title1',
+  heading: 'subheadline',
 };
