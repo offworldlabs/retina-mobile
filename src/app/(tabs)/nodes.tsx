@@ -10,6 +10,7 @@ import { NodeSeparator, Notice } from '@/features/network';
 import { MyNodeRow, OpenClaims, OverviewStats, useMyNodes } from '@/features/nodes';
 import { DetectionsByNodeChart } from '@/features/nodes/charts';
 import { useMyAnalytics, useMyClaims } from '@/features/nodes/hooks';
+import { StatusBarBackdrop } from '@/features/nodes/StatusBarBackdrop';
 import { useTheme } from '@/theme';
 
 export default function NodesScreen() {
@@ -52,13 +53,16 @@ export default function NodesScreen() {
 
   if (state.status === 'signed-out') {
     return (
-      <Screen title="My nodes">
-        <Placeholder
-          title="Sign in to see your nodes"
-          description="Your nodes, their status and recent activity appear here after you sign in."
-        />
-        <Button label="Sign in" onPress={() => router.push('/sign-in')} />
-      </Screen>
+      <View style={{ flex: 1 }}>
+        <Screen title="My nodes">
+          <Placeholder
+            title="Sign in to see your nodes"
+            description="Your nodes, their status and recent activity appear here after you sign in."
+          />
+          <Button label="Sign in" onPress={() => router.push('/sign-in')} />
+        </Screen>
+        <StatusBarBackdrop />
+      </View>
     );
   }
 
@@ -118,17 +122,20 @@ export default function NodesScreen() {
   }
 
   return (
-    <ListScreen
-      title="My nodes"
-      header={header}
-      data={nodes.nodes}
-      extraData={analytics.analytics}
-      keyExtractor={(node) => node.node_id}
-      renderItem={({ item }) => <MyNodeRow node={item} analytics={analytics.analytics} />}
-      ItemSeparatorComponent={NodeSeparator}
-      ListEmptyComponent={empty}
-      refreshing={refreshing}
-      onRefresh={refresh}
-    />
+    <View style={{ flex: 1 }}>
+      <ListScreen
+        title="My nodes"
+        header={header}
+        data={nodes.nodes}
+        extraData={analytics.analytics}
+        keyExtractor={(node) => node.node_id}
+        renderItem={({ item }) => <MyNodeRow node={item} analytics={analytics.analytics} />}
+        ItemSeparatorComponent={NodeSeparator}
+        ListEmptyComponent={empty}
+        refreshing={refreshing}
+        onRefresh={refresh}
+      />
+      <StatusBarBackdrop />
+    </View>
   );
 }
