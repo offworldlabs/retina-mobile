@@ -4,7 +4,7 @@ import type { OwnerNodeAnalytics } from '@/api';
 import { ThemedText } from '@/components';
 import { TrustReputationChart } from '@/features/nodes/charts';
 import { formatDb, formatPercent, formatScore } from '@/features/nodes/model';
-import { useTileSizing } from '@/features/nodes/OverviewStats';
+import { TileValue, useTileSizing } from '@/features/nodes/OverviewStats';
 import { useTheme } from '@/theme';
 import { Card, Row } from './Card';
 import { formatDuration, numberOr0 } from './format';
@@ -36,7 +36,7 @@ function Tile({
       <ThemedText variant="caption" color="secondary">
         {label}
       </ThemedText>
-      <ThemedText variant="figure">{value}</ThemedText>
+      <TileValue value={value} />
     </View>
   );
 }

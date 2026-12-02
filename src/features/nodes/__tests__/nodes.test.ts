@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 import { act, createElement } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, Dimensions, type AppStateStatus } from 'react-native';
 import { createRoot } from 'test-renderer';
 
 import { ownerNodeQuery, queryClient, type OwnerNode, type OwnerNodeAnalytics } from '@/api';
@@ -297,6 +297,23 @@ describe('node page', () => {
       '12.3%',
       '99.9%',
     ]);
+  });
+
+  test('keeps value tiles two to a row at a large iOS text size, sized for figures that grow as Title 1', async () => {
+    const dims = { window: Dimensions.get('window'), screen: Dimensions.get('screen') };
+    const analytics = { metrics: { total_frames: 123456 } } as OwnerNodeAnalytics;
+    const root = createRoot();
+    // xxxLarge: plain text grows 1.353 times, Title 1 34 / 28 times.
+    await act(async () =>
+      Dimensions.set({ ...dims, window: { ...dims.window, fontScale: 1.353 } }),
+    );
+    await act(async () => root.render(createElement(Figures, { analytics })));
+    const [value] = root.container.queryAll((node) => node.children[0] === '123,456');
+    // 7 figures x 0.67 x 24 pt x 34 / 28 = 136.7, plus 26 of paddings and borders: under half
+    // the 358 pt row less the 12 pt gap, where the plain 1.353 scale would ask for 179.
+    expect(value.parent?.props.style.flexBasis).toBe(163);
+    expect(value.props.dynamicTypeRamp).toBe('title1');
+    await act(async () => Dimensions.set(dims));
   });
 
   test('moves "last heard" on only while focused and in the foreground, and catches up on return', async () => {
