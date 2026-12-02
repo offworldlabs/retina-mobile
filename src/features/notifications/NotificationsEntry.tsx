@@ -3,7 +3,10 @@ import { Pressable } from 'react-native';
 import { ThemedText } from '@/components';
 import { useTheme } from '@/theme';
 
-/** The row on My nodes that opens the notification settings. */
+/**
+ * The row on My nodes that opens the notification settings. When the heading and the chevron do
+ * not fit on one line (large text sizes), the chevron moves to the end of the next line.
+ */
 export function NotificationsEntry({ onPress }: { onPress: () => void }) {
   const { colors, spacing, radius } = useTheme();
   return (
@@ -14,6 +17,7 @@ export function NotificationsEntry({ onPress }: { onPress: () => void }) {
       style={({ pressed }) => ({
         minHeight: 44,
         flexDirection: 'row',
+        flexWrap: 'wrap',
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: spacing.lg,
@@ -26,7 +30,13 @@ export function NotificationsEntry({ onPress }: { onPress: () => void }) {
       })}
     >
       <ThemedText variant="heading">Notifications</ThemedText>
-      <ThemedText variant="heading" color="secondary" accessibilityElementsHidden>
+      {/* The auto margin keeps the chevron at the end edge, also on a line of its own. */}
+      <ThemedText
+        variant="heading"
+        color="secondary"
+        accessibilityElementsHidden
+        style={{ marginStart: 'auto' }}
+      >
         ›
       </ThemedText>
     </Pressable>

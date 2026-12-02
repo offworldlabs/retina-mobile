@@ -3,7 +3,10 @@ import { Switch, View } from 'react-native';
 import { ThemedText } from '@/components';
 import { useTheme } from '@/theme';
 
-/** A label with its switch, and the failed-save line under it. */
+/**
+ * A label with its switch beside it, or under it when both do not fit on one line (large text
+ * sizes), so the label keeps the full width; and the failed-save line under that.
+ */
 export function SwitchRow({
   label,
   value,
@@ -24,7 +27,12 @@ export function SwitchRow({
         style={{
           minHeight: 44,
           flexDirection: 'row',
+          flexWrap: 'wrap',
           alignItems: 'center',
+          // A wrapping row's lines only take their content height by default; stretched, a single
+          // line fills the 44 pt minimum like an unwrapped row's, so the label and the switch
+          // (top-aligned by React Native on iOS) sit exactly where they did.
+          alignContent: 'stretch',
           justifyContent: 'space-between',
           gap: spacing.lg,
         }}
