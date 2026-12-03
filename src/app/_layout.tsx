@@ -26,7 +26,8 @@ export default function RootLayout() {
             <Stack.Screen name="sign-in" options={{ presentation: 'modal' }} />
             <Stack.Screen name="auth/link/[token]" options={{ presentation: 'modal' }} />
             <Stack.Screen name="auth/claim/[token]" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="nodes/[id]" />
+            {/* The node charts read sideways drags, so only the edge swipe goes back. */}
+            <Stack.Screen name="nodes/[id]" options={{ fullScreenGestureEnabled: false }} />
           </Stack>
         </ThemeProvider>
       </AuthProvider>

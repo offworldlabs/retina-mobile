@@ -7,6 +7,7 @@ import { ownerNodeQuery, queryClient, type OwnerNode, type OwnerNodeAnalytics } 
 import { ownerNodeOf } from '@/api/auth';
 import { consumeClaim, declineClaim, previewClaim, resendClaimLink } from '@/api/claims';
 import { HttpError } from '@/api/errors';
+import RootLayout from '@/app/_layout';
 import { saveSession } from '@/auth/tokenStore';
 
 import { decimate, niceTicks, timeTicks } from '../charts/scale';
@@ -33,12 +34,26 @@ jest.mock('expo-constants', () => ({
   },
 }));
 
-// Whether the screen is focused, as the router would say.
+// Whether the screen is focused, as the router would say, and the options the root layout sets.
 const mockScreen = { focused: true };
+const mockOptions: Record<string, Record<string, unknown>> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useIsFocused: () => mockScreen.focused,
+  Stack: Object.assign(({ children }: { children: unknown }) => children, {
+    Screen: (props: { name: string; options?: Record<string, unknown> }) => {
+      mockOptions[props.name] = props.options ?? {};
+      return null;
+    },
+  }),
 }));
+// The root layout may wrap a push provider, whose native listeners do not exist under jest.
+// Named by file, since a virtual mock through the `@/` alias still needs the module to exist.
+jest.mock(
+  '../../push/index.ts',
+  () => ({ PushProvider: ({ children }: { children: unknown }) => children }),
+  { virtual: true },
+);
 
 /** Every text on screen, in order. */
 function texts(root: ReturnType<typeof createRoot>): string[] {
@@ -275,6 +290,14 @@ describe('claim links', () => {
 });
 
 describe('node page', () => {
+  test('leaves a sideways drag on the node page to its charts, and still goes back by the edge swipe', () => {
+    const root = createRoot();
+    act(() => root.render(createElement(RootLayout)));
+    act(() => root.unmount());
+    expect(mockOptions['nodes/[id]'].fullScreenGestureEnabled).toBe(false);
+    expect(mockOptions['nodes/[id]'].gestureEnabled).not.toBe(false);
+  });
+
   test('rounds trust and reputation as the web does, and keeps availability rounded down', async () => {
     const analytics: OwnerNodeAnalytics = {
       node_id: 'n1',
