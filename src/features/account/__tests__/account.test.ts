@@ -1,14 +1,28 @@
 /// <reference types="jest" />
+import { focusManager, onlineManager } from '@tanstack/react-query';
+import { act, createElement } from 'react';
+import { AppState } from 'react-native';
+import { createRoot } from 'test-renderer';
 import {
   createApiClient,
   createMyKey,
   InvalidResponseError,
+  queryClient,
+  QueryProvider,
   type AccountSession,
   type ApiKey,
 } from '@/api';
 import { refreshedSessionOf } from '@/auth/AuthProvider';
+import { clearSession, saveSession } from '@/auth/tokenStore';
 
 import { accessViewOf, keyRowsOf, sessionRowsOf } from '../model';
+import { SessionsSection } from '../SessionsSection';
+
+let mockFocused = true;
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useIsFocused: () => mockFocused,
+}));
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
 jest.mock('expo-constants', () => ({
@@ -134,4 +148,44 @@ test('takes the address the account has now, unless a deletion is ending the ses
   const read = { token, email: 'new@example.com' };
   expect(refreshedSessionOf(session, read, false)).toEqual({ token, email: 'new@example.com' });
   expect(refreshedSessionOf(session, read, true)).toBeNull();
+});
+
+test('reads the sessions each time they come into view, and never out of view or in the background', async () => {
+  jest.useFakeTimers();
+  const email = 'owner@example.com';
+  void saveSession({ token: 'b'.repeat(43), email });
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([]));
+  const root = createRoot();
+  const show = async (focused: boolean, appState: string, ms = 1_000) => {
+    mockFocused = focused;
+    Object.assign(AppState, { currentState: appState });
+    act(() =>
+      root.render(createElement(QueryProvider, null, createElement(SessionsSection, { email }))),
+    );
+    await act(() => jest.advanceTimersByTimeAsync(ms));
+  };
+  const reconnect = () => [false, true].forEach((online) => onlineManager.setOnline(online));
+  await show(false, 'active');
+  expect(fetch).not.toHaveBeenCalled();
+  await show(true, 'active');
+  await show(true, 'background');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await show(true, 'active');
+  expect(fetch).toHaveBeenCalledTimes(2);
+  await show(false, 'active');
+  await show(true, 'active');
+  expect(fetch).toHaveBeenCalledTimes(3);
+  // Past the stale time, the query client's own refetch on the app's return and on reconnecting.
+  await show(false, 'active', 60_000);
+  act(() => [false, true].forEach((focus) => focusManager.setFocused(focus)));
+  act(reconnect);
+  await show(true, 'background', 60_000);
+  act(reconnect);
+  await show(true, 'background');
+  expect(fetch).toHaveBeenCalledTimes(3);
+  act(() => root.unmount());
+  queryClient.clear();
+  fetch.mockRestore();
+  await clearSession();
+  jest.useRealTimers();
 });

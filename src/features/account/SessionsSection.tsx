@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { Alert, useWindowDimensions, View } from 'react-native';
+import { useIsFocused } from 'expo-router';
+import { useState, useSyncExternalStore } from 'react';
+import { Alert, AppState, useWindowDimensions, View } from 'react-native';
 
 import { mySessionsQuery, revokeMySession, revokeOtherSessions } from '@/api';
 import { Button, ThemedText } from '@/components';
@@ -20,11 +21,30 @@ const LABEL_COLUMN_MAX_SCALE = 1.5;
 /** What the busy state names when every other session is being signed out. */
 const OTHERS = 'others';
 
+function subscribeAppState(onChange: () => void): () => void {
+  const subscription = AppState.addEventListener('change', onChange);
+  return () => subscription.remove();
+}
+
+const appIsActive = () => AppState.currentState === 'active';
+
 /** Where the account is signed in, with each other device's session ended on its own or all at once. */
 export function SessionsSection({ email }: { email: string }) {
   const { colors, spacing, radius } = useTheme();
   const queryClient = useQueryClient();
-  const sessions = useQuery(mySessionsQuery(email));
+  const focused = useIsFocused();
+  const foreground = useSyncExternalStore(subscribeAppState, appIsActive);
+  // Other devices sign in and out while the tab stays mounted, so the list is read each time it
+  // comes into view, and each time the app comes back to the foreground with it in view, however
+  // recently it was read. Out of view or in the background nothing observes it, so nothing reads
+  // it then (the refetch on focus or on reconnecting, an invalidation, a retry), and a read under
+  // way is cancelled. The last list is kept for the next time it shows.
+  const sessions = useQuery({
+    ...mySessionsQuery(email),
+    subscribed: focused && foreground,
+    refetchOnMount: 'always',
+    gcTime: Infinity,
+  });
   const rows = sessionRowsOf(sessions.data ?? []);
   const hasOthers = rows.some((row) => row.canSignOut);
 
