@@ -37,6 +37,13 @@ jest.mock('@/auth', () => ({
   AuthProvider: ({ children }: { children: unknown }) => children,
   useAuth: () => ({ state: { status: 'loading' } }),
 }));
+// The root layout may wrap a push provider, whose native listeners do not exist under jest.
+// Named by file, since a virtual mock through the `@/` alias still needs the module to exist.
+jest.mock(
+  '../../push/index.ts',
+  () => ({ PushProvider: ({ children }: { children: unknown }) => children }),
+  { virtual: true },
+);
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
 jest.mock('expo-constants', () => ({
