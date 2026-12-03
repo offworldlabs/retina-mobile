@@ -34,7 +34,7 @@ import { Notice } from '@/features/network';
 import { isNotFound } from '@/features/nodes/model';
 import { useTheme } from '@/theme';
 import { Card } from './Card';
-import { useKeyboardReveal } from './keyboard';
+import { useKeepInPlace, useKeyboardReveal } from './keyboard';
 
 // The behaviour and the words are the web's: dashboard NodeOwnerSettings.tsx and LocationPrivacy.tsx.
 
@@ -301,6 +301,7 @@ export function LabelPrivacyCard({
   const input = useRef<TextInputInstance>(null);
   const labelButtons = useRef<ComponentRef<typeof View>>(null);
   const revealLabelForm = useKeyboardReveal(scrollRef, input, labelButtons, labelOpen);
+  const keepLabelFormInPlace = useKeepInPlace(scrollRef, input, labelOpen && fieldFocused);
 
   useEffect(() => {
     mounted.current = true;
@@ -423,7 +424,7 @@ export function LabelPrivacyCard({
   const clearing = !draft.replace(EDGE_SPACE, '') && !!current.label;
   const actions = { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md } as const;
 
-  return (
+  const card = (
     <Card title="Label and privacy">
       <View>
         <SettingRow
@@ -599,4 +600,6 @@ export function LabelPrivacyCard({
       </View>
     </Card>
   );
+  // Moves with the card when content above it changes height, which holds the focused form still.
+  return <View onLayout={keepLabelFormInPlace}>{card}</View>;
 }

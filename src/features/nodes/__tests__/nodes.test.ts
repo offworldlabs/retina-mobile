@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 import { act, createElement } from 'react';
-import { AppState, Dimensions, type AppStateStatus } from 'react-native';
+import { AppState, Dimensions, Keyboard, TextInput, type AppStateStatus } from 'react-native';
 import { createRoot } from 'test-renderer';
 
 import { ownerNodeQuery, queryClient, type OwnerNode, type OwnerNodeAnalytics } from '@/api';
@@ -392,7 +392,7 @@ describe('label and privacy', () => {
   afterEach(() => queryClient.clear());
 
   /** The card for a public node without a label, every save answered with `answer` over its view. */
-  async function card(answer: Record<string, unknown>) {
+  async function card(answer: Record<string, unknown>, scroll: object | null = null) {
     const server = stubFetch(() => ({
       status: 200,
       body: { ...view, location_private: false, ...answer },
@@ -402,7 +402,12 @@ describe('label and privacy', () => {
     const root = createRoot();
     await act(async () =>
       root.render(
-        createElement(LabelPrivacyCard, { node, email, scrollRef: { current: null }, onGone() {} }),
+        createElement(LabelPrivacyCard, {
+          node,
+          email,
+          scrollRef: { current: scroll as never },
+          onGone() {},
+        }),
       ),
     );
     const find = (id: string) => root.container.queryAll((n) => n.props.testID === id)[0];
@@ -416,7 +421,7 @@ describe('label and privacy', () => {
       const shown = texts(root);
       return shown.slice(shown.indexOf(title));
     };
-    return { find, press, sent, row };
+    return { find, press, sent, row, root };
   }
 
   test('saves the label typed, trimmed, as the only change, and shows it', async () => {
@@ -446,5 +451,55 @@ describe('label and privacy', () => {
     expect(keyboardRevealOffset({ ...page, top: 300, bottom: 528 })).toBe(1144);
     // Save 184 under it, the field 28 below the status bar: the field stops at the status bar.
     expect(keyboardRevealOffset({ ...page, top: 80, bottom: 684 })).toBe(1348);
+  });
+
+  test('holds the focused label form still when content above the card changes height', async () => {
+    const scrollTo = jest.fn();
+    const { find, press, root } = await card({}, { scrollTo, getInnerViewRef: () => ({}) });
+    // The page's scroll offset and the card's place in its content; the field is 136 down the card,
+    // the window's top is the visible top, and the keyboard's top is at 567.
+    let offset = 1488;
+    let cardY = 0;
+    type Measured = (x: number, y: number, width: number, height: number) => void;
+    const field = TextInput.prototype as unknown as Record<string, () => void>;
+    jest
+      .spyOn(field, 'measureLayout')
+      .mockImplementation(((_to: unknown, done: Measured) =>
+        done(0, cardY + 136, 300, 48)) as never);
+    jest
+      .spyOn(field, 'measureInWindow')
+      .mockImplementation(((done: Measured) => done(16, cardY + 136 - offset, 300, 48)) as never);
+    jest
+      .spyOn(Keyboard, 'metrics')
+      .mockReturnValue({ screenX: 0, screenY: 567, width: 402, height: 307 });
+    // The card's outermost view, laid out in the page's scroll content.
+    const [outer] = root.container.queryAll((n) => !!n.props.onLayout);
+    const moveCard = (y: number) => {
+      cardY = y;
+      act(() =>
+        outer.props.onLayout({ nativeEvent: { layout: { x: 0, y, width: 360, height: 900 } } }),
+      );
+    };
+    await press('node-label-edit');
+    await act(async () => find('node-label-input').props.onFocus());
+    moveCard(1400);
+    // The field 48 down the window; a line above takes a second row and the card goes 64 down: the
+    // page follows it at once, 1488 to 1552.
+    moveCard(1464);
+    // The user drags the field and the card's top above the window: the page follows, 1900 to 1964,
+    // and the field stays out of view.
+    offset = 1900;
+    moveCard(1528);
+    // The user drags the field under the keyboard, the card's top on screen: the page stays put; and
+    // so it does for a field without focus.
+    offset = 1064;
+    moveCard(1464);
+    await act(async () => find('node-label-input').props.onBlur());
+    moveCard(1528);
+    expect(scrollTo.mock.calls).toEqual([
+      [{ y: 1552, animated: false }],
+      [{ y: 1964, animated: false }],
+    ]);
+    jest.restoreAllMocks();
   });
 });

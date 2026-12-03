@@ -1,5 +1,11 @@
-import { createContext, useContext, useEffect, type RefObject } from 'react';
-import { Keyboard, type HostInstance, type ScrollViewInstance } from 'react-native';
+import { createContext, useContext, useEffect, useRef, type RefObject } from 'react';
+import {
+  Dimensions,
+  Keyboard,
+  type HostInstance,
+  type LayoutChangeEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 
 /** How far above the keyboard the kept region's bottom edge is kept. */
 const GAP = 16;
@@ -114,4 +120,53 @@ export function useKeyboardReveal(
   }, [active, scrollRef, first, last, frame]);
 
   return () => reveal(scrollRef, first, last, frame);
+}
+
+/**
+ * Holds a form in place on screen while `active` (its field has focus) when content above it in
+ * the page's scroll area changes height, such as a line of text that wraps again: the page scrolls
+ * by the same distance at once, so everything from the form down stays where it was. It does so
+ * when the field was in sight, between the top of the visible area (the scroll area's top or the
+ * status bar's bottom, whichever is lower) and the keyboard, so the field and the buttons under it
+ * pass under neither; and when the form's top was at or above the top of the visible area, so the
+ * change lay wholly above what is on screen, which stays as the user left it, the field out of
+ * view. A form whose top was on screen with the field out of sight, under the keyboard, is left
+ * to move. Nothing scrolls the field back into view or scrolls for room to spare. The keyboard
+ * coming up or going down moves nothing inside the scroll content, so it is left to
+ * useKeyboardReveal.
+ *
+ * Returns the onLayout for the form's outermost view, a direct child of the scroll content. Its
+ * layout event carries its place in the content and fires when that place changes, which the
+ * field's and the buttons' own events do not: their place inside the form stays the same.
+ */
+export function useKeepInPlace(
+  scrollRef: RefObject<ScrollViewInstance | null>,
+  first: RefObject<HostInstance | null>,
+  active: boolean,
+): (event: LayoutChangeEvent) => void {
+  const frame = useContext(KeyboardFrameContext);
+  const placed = useRef<number | null>(null);
+
+  return ({ nativeEvent }) => {
+    const { y } = nativeEvent.layout;
+    const shift = placed.current === null ? 0 : y - placed.current;
+    placed.current = y;
+    const scroll = scrollRef.current;
+    const content = scroll?.getInnerViewRef();
+    const field = first.current;
+    if (!active || !shift || !scroll || !content || !field) return;
+    field.measureLayout(content, (_left, contentTop) => {
+      field.measureInWindow((_x, top, _width, height) => {
+        // The scroll offset is unchanged, so the field sat `shift` higher before the content moved,
+        // and the form's top sat above it by the field's depth in the form, `contentTop - y`.
+        const was = top - shift;
+        const formWas = was - (contentTop - y);
+        const visibleTop = Math.max(frame.top, frame.topInset);
+        const keyboardTop = Keyboard.metrics()?.screenY ?? Dimensions.get('window').height;
+        const fieldInSight = was + height > visibleTop && was < keyboardTop;
+        if (!fieldInSight && formWas > visibleTop) return;
+        scroll.scrollTo({ y: frame.top + contentTop - was, animated: false });
+      });
+    });
+  };
 }
