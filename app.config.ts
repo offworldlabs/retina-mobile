@@ -74,6 +74,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
           data: [
             { scheme: 'https', host: androidLinkHost, pathPrefix: '/auth/link' },
             { scheme: 'https', host: androidLinkHost, pathPrefix: '/auth/claim' },
+            { scheme: 'https', host: androidLinkHost, pathPrefix: '/auth/email' },
           ],
           category: ['BROWSABLE', 'DEFAULT'],
         },

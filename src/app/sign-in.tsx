@@ -5,6 +5,7 @@ import { View } from 'react-native';
 import { requestMagicLink, userMessage } from '@/api';
 import { useAuth } from '@/auth';
 import { Button, ThemedText } from '@/components';
+import { releasedNodesMessage } from '@/features/account/model';
 import { AuthScreen, EmailField, isValidEmail, sameEmail } from '@/features/auth';
 import { Notice } from '@/features/network';
 import { useTheme } from '@/theme';
@@ -15,8 +16,13 @@ export default function SignInScreen() {
   const router = useRouter();
   const { spacing } = useTheme();
   const { state } = useAuth();
-  const { reason, email: emailParam } = useLocalSearchParams<{
+  const {
+    reason,
+    released,
+    email: emailParam,
+  } = useLocalSearchParams<{
     reason?: string;
+    released?: string;
     email?: string | string[];
   }>();
   // An address handed over by another screen, such as a node claimed for another account.
@@ -134,7 +140,9 @@ export default function SignInScreen() {
 
   return (
     <AuthScreen title="Sign in">
-      {reason === 'session-ended' ? (
+      {reason === 'account-deleted' ? (
+        <Notice text={`Account deleted. ${releasedNodesMessage(Number(released))}`} />
+      ) : reason === 'session-ended' ? (
         <Notice tone="warning" text="Your session ended. Sign in again." />
       ) : null}
       {state.status === 'signed-in' ? (
