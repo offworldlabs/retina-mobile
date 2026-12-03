@@ -12,6 +12,8 @@ import {
   type AccountSession,
   type ApiKey,
 } from '@/api';
+import RootLayout from '@/app/_layout';
+import ApiAccessScreen from '@/app/account/api-access';
 import { refreshedSessionOf } from '@/auth/AuthProvider';
 import { clearSession, saveSession } from '@/auth/tokenStore';
 
@@ -19,9 +21,21 @@ import { accessViewOf, keyRowsOf, sessionRowsOf } from '../model';
 import { SessionsSection } from '../SessionsSection';
 
 let mockFocused = true;
+type Options = { title?: string; headerBackTitle?: string };
+const mockOptions: Record<string, Options & ((arg: { route: object }) => Options)> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useIsFocused: () => mockFocused,
+  Stack: Object.assign(({ children }: { children: unknown }) => children, {
+    Screen: (props: { name?: string; options: (typeof mockOptions)[string] }) => {
+      mockOptions[props.name ?? 'own'] = props.options;
+      return null;
+    },
+  }),
+}));
+jest.mock('@/auth', () => ({
+  AuthProvider: ({ children }: { children: unknown }) => children,
+  useAuth: () => ({ state: { status: 'loading' } }),
 }));
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
@@ -188,4 +202,17 @@ test('reads the sessions each time they come into view, and never out of view or
   fetch.mockRestore();
   await clearSession();
   jest.useRealTimers();
+});
+
+test('names the tab underneath on the API access back button, and never the tab group', () => {
+  const root = createRoot();
+  act(() => root.render(createElement(RootLayout)));
+  act(() => root.render(createElement(ApiAccessScreen)));
+  act(() => root.unmount());
+  const backTitle = (tab?: string) =>
+    mockOptions.own.headerBackTitle ??
+    mockOptions['(tabs)']?.({ route: { state: tab && { index: 0, routes: [{ name: tab }] } } })
+      .title;
+  const tabs = ['account', 'index', 'nodes', undefined, 'settings'];
+  expect(tabs.map(backTitle)).toEqual(['Account', 'Map', 'My nodes', 'Map', 'Back']);
 });
