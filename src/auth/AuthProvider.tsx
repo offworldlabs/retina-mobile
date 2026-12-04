@@ -17,6 +17,7 @@ import {
   queryClient,
   setAuthTokenProvider,
   setSessionEndedHandler,
+  unregisterPushToken,
 } from '@/api';
 
 import {
@@ -42,8 +43,9 @@ export interface Auth {
    */
   signInWithLink(linkToken: string): Promise<{ email: string }>;
   /**
-   * Forgets the session locally at once (store, state, query cache), then logs it out on the
-   * server with the old token, best effort. Never rejects.
+   * Forgets the session locally at once (store, state, query cache), then removes this device's
+   * push token and logs the session out on the server with the old token, best effort. Never
+   * rejects.
    */
   signOut(): Promise<void>;
 }
@@ -147,7 +149,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const cleared = clearSession().catch(ignore);
     sync();
     queryClient.clear();
-    if (session) await logout(session.token).catch(ignore);
+    if (session) {
+      // Before the logout, which ends the session this call is signed with.
+      await unregisterPushToken(session.token).catch(ignore);
+      await logout(session.token).catch(ignore);
+    }
     await cleared;
   }, [sync]);
 
