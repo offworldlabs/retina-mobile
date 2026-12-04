@@ -34,6 +34,7 @@ npm ci
 | `npm run api:pull`     | Dump the OpenAPI snapshot from a retina-server checkout       |
 | `npm run api:types`    | Regenerate the API types from the snapshot                    |
 | `npm run api:check`    | Fail if the committed types differ from the snapshot          |
+| `npm run icons`        | Regenerate the app icons and splash images from the icon SVG  |
 
 ## Environments
 
@@ -96,7 +97,8 @@ npm run api:check                            # used by CI
 - `src/theme` colors, type scale, spacing
 - `src/components` shared components
 - `src/features` screens' logic, one folder per feature
-- `scripts` and `openapi` API snapshot tooling
+- `scripts` and `openapi` API snapshot tooling, plus the icon generator
+- `assets/icon` the source of the app icon and splash images
 
 ## Native folders
 
@@ -106,7 +108,31 @@ npm run api:check                            # used by CI
 
 `eas.json` has `development`, `preview` and `production` profiles, each setting `APP_ENV`. No cloud builds are set up yet.
 
+`version` in `app.config.ts` is the store version, set by hand. Build numbers live on EAS (`appVersionSource: "remote"`), and the `production` profile's `autoIncrement` bumps them on each build.
+
 The bundle id and Android package are `retina.fm`. It is set once, as `APP_ID` in `app.config.ts`. The URL scheme is `retina`.
+
+`store/` has the answers for the App Store Connect and Play Console forms, and the listing texts.
+
+## App icon
+
+`assets/icon/retina-icon.svg` is the source of every icon and splash image. After changing it, run `npm run icons` and commit what it writes:
+
+- `assets/retina.icon`: the iOS icon, an Icon Composer folder (light and dark; iOS derives the tinted one)
+- `assets/images/icon.png`: a flat 1024 px icon, used for the old Android launcher icons
+- `assets/images/android-icon-*.png`: the Android adaptive icon layers, with the monochrome one for themed icons
+- `assets/images/splash-icon.png` and `splash-icon-dark.png`: the splash image in light and dark mode
+- `assets/images/notification-icon.png`: a 96 px white icon for Android notifications. It is meant for the `icon` option of the `expo-notifications` plugin, which `app.config.ts` doesn't have yet.
+
+The script needs `rsvg-convert` and `magick` (`brew install librsvg imagemagick`). The same SVG gives the same files, so a rerun changes nothing.
+
+To swap in another logo, keep the SVG's layout:
+
+- a `0 0 1024 1024` viewBox
+- `<g id="background">`, full bleed in one colour, with `data-light` and `data-dark` (its colour in the dark iOS icon)
+- one or more `<g id="glyph-...">`, bottom first, each drawn in one colour, its `data-light`. `data-dark` is the colour in the dark iOS icon, `data-splash-light` and `data-splash-dark` on the splash screen. A group's `opacity` is kept.
+
+Keep the glyphs within 313 px of the centre, the Android adaptive icon's safe zone. `data-icon-scale` on `<svg>` scales them up in the iOS icon and `icon.png`. The splash background colours and image width are in `app.config.ts`.
 
 ## Sign-in
 
