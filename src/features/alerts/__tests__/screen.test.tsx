@@ -7,6 +7,7 @@ import { queryClient, QueryProvider, type AlertSettings } from '@/api';
 import { clearSession, saveSession } from '@/auth/tokenStore';
 
 import { AlertSettingsScreen } from '../AlertSettingsScreen';
+import { getDraftPlace } from '../draftPlace';
 import { currentPlace, openLocationSettings, useLocationPermission } from '../location';
 import type { LocationPermission } from '../model';
 
@@ -74,6 +75,9 @@ const OFF: AlertSettings = {
 };
 const PLACE = { lat: 10.25, lon: 20.75 };
 
+// A change waits here before the server takes it; a test holds it to look at the screen meanwhile.
+let gate: Promise<void> = Promise.resolve();
+
 /** The server: answers the settings as they stand and takes each change as the real one does. */
 function serve(initial: Partial<AlertSettings>) {
   let settings: AlertSettings = { ...OFF, ...initial };
@@ -83,6 +87,7 @@ function serve(initial: Partial<AlertSettings>) {
     if (request.method === 'PATCH') {
       const change = await request.json();
       patches.push(change);
+      await gate;
       settings = { ...settings, ...change };
       if (change.enabled === true && settings.mode === 'live') {
         settings.live_location_at = 1_700_000_000;
@@ -143,6 +148,7 @@ afterEach(async () => {
   await close();
   jest.restoreAllMocks();
   jest.clearAllMocks();
+  gate = Promise.resolve();
   mockPhone.request.mockReset();
   await clearSession();
 });
@@ -198,4 +204,54 @@ test('when the server has alerts switched off, the screen offers nothing and nev
   expect(root!.container.queryAll((node) => node.props.accessibilityRole === 'radio')).toEqual([]);
   expect(useLocationPermission).not.toHaveBeenCalled();
   expect(mockPhone.request).not.toHaveBeenCalled();
+});
+
+test('a place chosen while alerts are off is held on the phone and sent with the one change that turns them on', async () => {
+  jest.mocked(currentPlace).mockResolvedValue({ ...PLACE, accuracyM: 10 });
+  const patches = await open({ mode: 'fixed' }, 'granted');
+  await press('Use my current location');
+  expect(patches).toEqual([]);
+  expect(texts()).toContain('10.250, 20.750');
+  expect(texts()).toContain('This place stays on your phone until you turn alerts on.');
+  expect(labelled(SWITCH).props.disabled).toBe(false);
+
+  await flip(true);
+  expect(patches).toEqual([{ enabled: true, mode: 'fixed', fixed_location: PLACE }]);
+  expect(labelled(SWITCH).props.value).toBe(true);
+  expect(getDraftPlace()).toBeNull();
+});
+
+test('with live alerts on and no place saved, the fixed place is chosen only once a place goes with it', async () => {
+  jest.mocked(currentPlace).mockResolvedValue({ ...PLACE, accuracyM: 10 });
+  const patches = await open({ enabled: true }, 'granted');
+  await press('A fixed place');
+  expect(patches).toEqual([]);
+  expect(labelled('My location').props.accessibilityState.selected).toBe(true);
+  expect(texts()).toContain('Your location is shared while the app is open.');
+
+  await press('Use my current location');
+  expect(patches).toEqual([{ mode: 'fixed', fixed_location: PLACE }]);
+  expect(labelled('A fixed place').props.accessibilityState.selected).toBe(true);
+});
+
+test('alerts show as on only once the server has taken the change', async () => {
+  const patches = await open({}, 'granted');
+  gate = new Promise((resolve) => setTimeout(resolve, 100));
+  await act(async () => {
+    void labelled(SWITCH).props.onChange({ nativeEvent: { value: true } });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  expect(patches).toHaveLength(1);
+  expect(labelled(SWITCH).props.value).toBe(false);
+  expect(labelled(SWITCH).props.disabled).toBe(true);
+
+  await act(() => gate);
+  expect(labelled(SWITCH).props.value).toBe(true);
+});
+
+test('with alerts on and the location never asked about, the screen offers to allow it', async () => {
+  await open({ enabled: true }, 'unknown');
+  await press('Allow location');
+  expect(mockPhone.request).toHaveBeenCalledTimes(1);
+  expect(labelled('Use a fixed place instead')).toBeDefined();
 });

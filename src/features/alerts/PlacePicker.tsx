@@ -3,7 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  KeyboardAvoidingView,
   Linking,
   Pressable,
   ScrollView,
@@ -16,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { alertSettingsQuery, updateAlertSettings } from '@/api';
 import { Button, ThemedText } from '@/components';
 import { cartoApiKey } from '@/config/env';
+import type { ViewInstance } from '@/features/account/KeyboardScrollView';
 import { errorTextOf } from '@/features/account/model';
 import {
   DEFAULT_BASEMAP,
@@ -27,8 +30,10 @@ import {
 import { useLastMapBox } from '@/features/map/link';
 import { useTheme } from '@/theme';
 
+import { getDraftPlace, setDraftPlace } from './draftPlace';
 import { placeText } from './model';
 import { placeAt, placeOf, startViewOf, type Place } from './mapCentre';
+import { PlaceFields } from './PlaceFields';
 
 // The map keeps at least this much height, so the panel under it can never squeeze it away.
 const MAP_MIN_HEIGHT = 240;
@@ -37,6 +42,8 @@ const PANEL_MAX_SHARE = 0.5;
 // How long a press waits for a moving map to settle before it reads the centre as it is.
 const SETTLE_WAIT_MS = 1500;
 const CREDIT_MAX_FONT_SCALE = 1.5;
+// A map settles after each pan; this long without another change before the new place is spoken.
+const ANNOUNCE_DELAY_MS = 800;
 
 // The pin: a teardrop, a square with three round corners turned 45 degrees so the fourth, sharp
 // one points down. Turned about its middle, its tip lies half a diagonal below that middle.
@@ -50,6 +57,9 @@ const PIN_HALF_HEIGHT = HEAD / 2 + TIP_BELOW_HEAD_CENTRE;
 const GROUND_DOT = 6;
 
 const READ_FAILED = 'The map could not be read. Try again.';
+const MAP_LABEL = 'Map for choosing a place';
+const MAP_HINT =
+  'The pin marks the place. Move the map to change it, or type the coordinates under the map.';
 
 /**
  * The basemap as the live map picks it: the one chosen by hand, else the theme's. Undefined while
@@ -172,6 +182,9 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
   const { height: windowHeight } = useWindowDimensions();
   const lastBox = useLastMapBox();
   const mapRef = useRef<MapRef>(null);
+  const frameRef = useRef<ViewInstance>(null);
+  // The screen's top in window coordinates: below the header, where the keyboard's offset starts.
+  const [frameTop, setFrameTop] = useState(0);
   // The camera reads its start once, so it is decided once.
   const [start] = useState(() => startViewOf(saved, lastBox));
   const mapStyle = useMemo(() => basemapStyle(basemap, cartoApiKey, scheme), [basemap, scheme]);
@@ -195,6 +208,18 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
       for (const done of [...waiters.current]) done();
     };
   }, []);
+
+  // What a screen reader says once the pin has been still for a moment, never for the same text.
+  const pinText = centre ? `Place under the pin: ${placeText(centre)}` : null;
+  const spoken = useRef(pinText);
+  useEffect(() => {
+    if (!pinText || pinText === spoken.current) return;
+    const timer = setTimeout(() => {
+      spoken.current = pinText;
+      AccessibilityInfo.announceForAccessibility(pinText);
+    }, ANNOUNCE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [pinText]);
 
   const show = (place: Place | null): Place | null => {
     if (!place) return null;
@@ -223,16 +248,22 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
       waiters.current.push(done);
     });
 
-  const save = async () => {
+  // A map still gliding has no place yet: the one under the pin is where it stops.
+  const readPin = async () => {
+    if (moving.current) await settled();
+    return (await readCentre()) ?? reported.current;
+  };
+
+  // The place goes to the server while alerts are on. While they are off the server answers a fixed
+  // place with 200 and keeps none, so it waits on the phone and goes with the opt-in.
+  const submit = async (read: () => Promise<Place | null>) => {
     if (pending.current) return;
     pending.current = true;
     setSaving(true);
     setError(null);
     let leaving = false;
     try {
-      // A map still gliding has no place yet: the one under the pin is where it stops.
-      if (moving.current) await settled();
-      const place = (await readCentre()) ?? reported.current;
+      const place = await read();
       if (!place) {
         setError(READ_FAILED);
         return;
@@ -240,8 +271,13 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
       const { queryKey } = alertSettingsQuery(email);
       // A read already on its way would land after the save and bring the old place back.
       await queryClient.cancelQueries({ queryKey });
-      const answer = await updateAlertSettings({ mode: 'fixed', fixed_location: place });
-      queryClient.setQueryData(queryKey, answer);
+      const { enabled } = await queryClient.ensureQueryData(alertSettingsQuery(email));
+      const answer = enabled
+        ? await updateAlertSettings({ mode: 'fixed', fixed_location: place })
+        : null;
+      if (answer) queryClient.setQueryData(queryKey, answer);
+      // An answer without the place means alerts went off since the settings were read.
+      setDraftPlace(answer?.fixed_location ? null : place);
       // Gone already (back was pressed during the save): the place is saved, and going back
       // again would leave the screen underneath.
       if (!mounted.current) return;
@@ -260,67 +296,80 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bgPrimary }}>
-      <View style={{ flex: 1, minHeight: MAP_MIN_HEIGHT }}>
-        <MapView
-          ref={mapRef}
-          style={{ flex: 1 }}
-          mapStyle={mapStyle}
-          attribution={false}
-          logo={false}
-          touchPitch={false}
-          touchRotate={false}
-          onDidFinishLoadingMap={() => {
-            setLoaded(true);
-            void readCentre();
+    <View
+      ref={frameRef}
+      style={{ flex: 1, backgroundColor: colors.bgPrimary }}
+      onLayout={() => frameRef.current?.measureInWindow((_x, y) => setFrameTop(y))}
+    >
+      <KeyboardAvoidingView
+        behavior="padding"
+        keyboardVerticalOffset={frameTop}
+        style={{ flex: 1 }}
+      >
+        <View style={{ flex: 1, minHeight: MAP_MIN_HEIGHT }}>
+          <MapView
+            ref={mapRef}
+            accessible
+            accessibilityLabel={MAP_LABEL}
+            accessibilityHint={MAP_HINT}
+            style={{ flex: 1 }}
+            mapStyle={mapStyle}
+            attribution={false}
+            logo={false}
+            touchPitch={false}
+            touchRotate={false}
+            onDidFinishLoadingMap={() => {
+              setLoaded(true);
+              void readCentre();
+            }}
+            onRegionWillChange={() => {
+              moving.current = true;
+            }}
+            onRegionDidChange={(event) => {
+              moving.current = false;
+              // Android leaves the viewport out of the event when the camera has no target.
+              show(placeOf(event.nativeEvent.center));
+              for (const done of [...waiters.current]) done();
+            }}
+          >
+            <Camera initialViewState={start} />
+          </MapView>
+          <CentrePin />
+        </View>
+        <ScrollView
+          bounces={false}
+          keyboardShouldPersistTaps="handled"
+          style={{
+            flexGrow: 0,
+            maxHeight: Math.round(windowHeight * PANEL_MAX_SHARE),
+            backgroundColor: colors.bgCard,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
           }}
-          onRegionWillChange={() => {
-            moving.current = true;
-          }}
-          onRegionDidChange={(event) => {
-            moving.current = false;
-            // Android leaves the viewport out of the event when the camera has no target.
-            show(placeOf(event.nativeEvent.center));
-            for (const done of [...waiters.current]) done();
+          contentContainerStyle={{
+            gap: spacing.md,
+            paddingHorizontal: spacing.xl,
+            paddingTop: spacing.xl,
+            paddingBottom: Math.max(insets.bottom, spacing.xl),
           }}
         >
-          <Camera initialViewState={start} />
-        </MapView>
-        <CentrePin />
-      </View>
-      <ScrollView
-        bounces={false}
-        style={{
-          flexGrow: 0,
-          maxHeight: Math.round(windowHeight * PANEL_MAX_SHARE),
-          backgroundColor: colors.bgCard,
-          borderTopWidth: 1,
-          borderTopColor: colors.border,
-        }}
-        contentContainerStyle={{
-          gap: spacing.md,
-          paddingHorizontal: spacing.xl,
-          paddingTop: spacing.xl,
-          paddingBottom: Math.max(insets.bottom, spacing.xl),
-        }}
-      >
-        <ThemedText color="secondary">Move the map to put the pin on the place.</ThemedText>
-        <ThemedText variant="heading">
-          {`Place under the pin: ${centre ? placeText(centre) : '…'}`}
-        </ThemedText>
-        <Credit basemap={basemap} />
-        {error ? (
-          <ThemedText color="error" accessibilityRole="alert">
-            {error}
-          </ThemedText>
-        ) : null}
-        <Button
-          label="Use this place"
-          accessibilityLabel="Use this place"
-          disabled={saving || !loaded}
-          onPress={() => void save()}
-        />
-      </ScrollView>
+          <ThemedText color="secondary">Move the map to put the pin on the place.</ThemedText>
+          <ThemedText variant="heading">{pinText ?? 'Place under the pin: …'}</ThemedText>
+          <Credit basemap={basemap} />
+          {error ? (
+            <ThemedText color="error" accessibilityRole="alert">
+              {error}
+            </ThemedText>
+          ) : null}
+          <Button
+            label="Use this place"
+            accessibilityLabel="Use this place"
+            disabled={saving || !loaded}
+            onPress={() => void submit(readPin)}
+          />
+          <PlaceFields disabled={saving} onUse={(place) => void submit(async () => place)} />
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
@@ -358,5 +407,7 @@ export function PlacePicker({ email }: { email: string }) {
       </View>
     );
   }
-  return <PlaceMap email={email} basemap={basemap} saved={settings.data?.fixed_location ?? null} />;
+  // The place chosen while alerts are off counts as the saved one for where the map opens.
+  const saved = settings.data?.fixed_location ?? getDraftPlace();
+  return <PlaceMap email={email} basemap={basemap} saved={saved} />;
 }

@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   alertSettingsQuery,
@@ -10,6 +10,7 @@ import {
 import { errorTextOf } from '@/features/account/model';
 import { useOptimisticSave } from '@/features/notifications';
 
+import { getDraftPlace, setDraftPlace, useDraftPlace, type DraftPlace } from './draftPlace';
 import { currentPlace, useLocationPermission } from './location';
 import { alertsViewOf, turnOnChange, type LocationPermission, type ReadyAlertsView } from './model';
 
@@ -27,8 +28,9 @@ const askable = (permission: LocationPermission) =>
 const readyOf = (
   settings: AlertSettings,
   permission: LocationPermission,
+  draft: DraftPlace | null,
 ): ReadyAlertsView | null => {
-  const view = alertsViewOf(settings, permission);
+  const view = alertsViewOf(settings, permission, draft);
   return view.kind === 'ready' ? view : null;
 };
 
@@ -40,7 +42,8 @@ const withFields = (fields: Partial<AlertSettings>) => (current: AlertSettings) 
 /**
  * What the alert controls do. Every write runs one at a time: while a permission prompt, a
  * location fix or a save is pending, `busy` is true and a second call is dropped. The cache ends
- * as the server's answer, or as it was when the save fails.
+ * as the server's answer, or as it was when the save fails. Turning alerts on and going live
+ * show only with the server's answer: the location watch starts from the same cache entry.
  */
 export function useAlertActions(email: string, settings: AlertSettings) {
   const { queryKey } = alertSettingsQuery(email);
@@ -53,14 +56,20 @@ export function useAlertActions(email: string, settings: AlertSettings) {
   const [problem, setProblem] = useState<Problem | null>(null);
   // The answer of a permission request that was not a yes; shown until the next action.
   const [refusal, setRefusal] = useState<LocationPermission | null>(null);
-  // "A fixed place" picked while alerts are on and no place is saved: nothing to send yet.
-  const [pickedFixed, setPickedFixed] = useState(false);
+  // "A fixed place" asked for while alerts are on and no place is saved: the way to set one is
+  // shown, and the server stays live until a place is sent with the change of mode.
+  const [offerPlace, setOfferPlace] = useState(false);
+  const draft = useDraftPlace();
 
-  const view = readyOf(settings, permission);
+  // The place held for the opt-in lives only while this screen does, so it ends with the
+  // sign-in and with this account's screen.
+  useEffect(() => () => setDraftPlace(null), []);
+
+  const view = readyOf(settings, permission, draft);
   if (!view) return null;
 
   const latest = (answer: LocationPermission) =>
-    readyOf(queryClient.getQueryData<AlertSettings>(queryKey) ?? settings, answer);
+    readyOf(queryClient.getQueryData<AlertSettings>(queryKey) ?? settings, answer, getDraftPlace());
 
   const run = async <T>(area: Area, task: () => Promise<T>): Promise<T | undefined> => {
     if (pending.current) return undefined;
@@ -101,7 +110,7 @@ export function useAlertActions(email: string, settings: AlertSettings) {
 
   const toggle = (on: boolean) =>
     run('switch', async () => {
-      setPickedFixed(false);
+      setOfferPlace(false);
       if (!on) {
         await patch('switch', { enabled: false }, withFields({ enabled: false }));
         return;
@@ -122,25 +131,20 @@ export function useAlertActions(email: string, settings: AlertSettings) {
         const granted = latest(answer);
         change = granted && turnOnChange(granted);
       }
-      if (change) await patch('switch', change, withFields({ enabled: true }));
+      if (change && (await patch('switch', change))) setDraftPlace(null);
     });
 
   const pickLive = () =>
     run('where', async () => {
-      setPickedFixed(false);
+      setOfferPlace(false);
       const answer = await permissionNow();
       const now = latest(answer);
       if (!now) return;
-      if (answer === 'granted') {
-        if (now.mode !== 'live')
-          await patch('where', { mode: 'live' }, withFields({ mode: 'live' }));
-        return;
-      }
-      setRefusal(answer);
+      const granted = answer === 'granted';
+      if (!granted) setRefusal(answer);
       // With alerts on, live mode would leave them on with no location: nothing changes.
-      if (!now.enabled && now.mode !== 'live') {
-        await patch('where', { mode: 'live' }, withFields({ mode: 'live' }));
-      }
+      if (!granted && now.enabled) return;
+      if (now.mode === 'live' || (await patch('where', { mode: 'live' }))) setDraftPlace(null);
     });
 
   const pickFixed = () =>
@@ -156,8 +160,14 @@ export function useAlertActions(email: string, settings: AlertSettings) {
           withFields({ mode: 'fixed' }),
         );
       } else {
-        setPickedFixed(true);
+        setOfferPlace(true);
       }
+    });
+
+  const allowLocation = () =>
+    run('where', async () => {
+      const answer = await request();
+      if (answer !== 'granted') setRefusal(answer);
     });
 
   const saveCurrentPlace = () =>
@@ -174,41 +184,46 @@ export function useAlertActions(email: string, settings: AlertSettings) {
         setProblem({ area: 'where', text: LOCATION_FAILED });
         return;
       }
-      const change: AlertSettingsChange = {
-        mode: 'fixed',
-        fixed_location: { lat: place.lat, lon: place.lon },
-      };
-      if (await patch('where', change)) setPickedFixed(false);
+      const fixed = { lat: place.lat, lon: place.lon };
+      const now = latest(answer);
+      if (!now) return;
+      // The server drops a place sent while alerts are off, so it waits for the change that
+      // turns them on.
+      if (!now.enabled) setDraftPlace(fixed);
+      else if (await patch('where', { mode: 'fixed', fixed_location: fixed })) setOfferPlace(false);
     });
 
-  const removePlace = () =>
-    run('where', () =>
-      patch('where', { fixed_location: null }, withFields({ fixed_location: null })),
-    );
+  const removePlace = () => {
+    if (view.placeHeld) setDraftPlace(null);
+    else
+      void run('where', () =>
+        patch('where', { fixed_location: null }, withFields({ fixed_location: null })),
+      );
+  };
 
   const saveRange = async (km: number | null) =>
     (await run('range', () => patch('range', { max_distance_km: km }))) === true;
 
   const refused = refusal !== null && permission !== 'granted';
-  const shownMode = view.enabled && view.mode === 'live' && pickedFixed ? 'fixed' : view.mode;
   const denied = permission === 'denied' || permission === 'blocked';
   const denial =
-    refused || (shownMode === 'live' && denied)
+    refused || (view.mode === 'live' && denied)
       ? { blocked: permission === 'blocked' || refusal === 'blocked' }
       : null;
 
   return {
     view,
-    /** The choice the radios show: the server's mode, or the fixed place picked here and not saved. */
-    shownMode,
     busy,
     locating,
     problem,
     /** Set while the phone's location is refused: whether no prompt can show any more. */
     denial,
+    /** Alerts are on and live, no place is saved and a fixed place was asked for: how to set one shows. */
+    offering: offerPlace && view.enabled && view.mode === 'live' && !view.place,
     toggle,
     pickLive,
     pickFixed,
+    allowLocation,
     saveCurrentPlace,
     removePlace,
     saveRange,

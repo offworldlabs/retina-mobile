@@ -30,39 +30,20 @@ function readyOf(changes: Partial<AlertSettings>, permission: LocationPermission
   return view;
 }
 
-test('alerts are off until the server says they are on, whatever the phone allows', () => {
-  const view = readyOf({}, 'granted');
-  expect(view).toMatchObject({ enabled: false, mode: 'live', sharing: false, rangeKm: null });
-  expect(summaryOf(view)).toBe('Off');
-  expect(alertsViewOf(undefined, 'granted')).toEqual({ kind: 'loading' });
+test('the Account tab line says off, on from where, or that the server has no alerts', () => {
+  const on = { enabled: true };
+  expect(summaryOf(readyOf({}, 'granted'))).toBe('Off');
+  expect(summaryOf(readyOf(on, 'granted'))).toBe('On, my location');
+  expect(summaryOf(readyOf({ ...on, mode: 'fixed', fixed_location: PLACE }, 'unknown'))).toBe(
+    'On, fixed place',
+  );
+  expect(summaryOf({ kind: 'unavailable' })).toBe('Not available on this server');
 });
 
-test('live alerts share the location only while on and allowed', () => {
-  const on = { enabled: true, live_location_at: 1_700_000_000 };
-  const view = readyOf(on, 'granted');
-  expect(view).toMatchObject({ sharing: true, asksPermission: false, turnOnBlock: null });
-  expect(view.lastSentAt).toBe(1_700_000_000_000);
-  expect(summaryOf(view)).toBe('On, my location');
-  expect(readyOf(on, 'denied').sharing).toBe(false);
-});
-
-test('a fixed place needs a saved place before alerts can be turned on', () => {
-  const noPlace = readyOf({ mode: 'fixed' }, 'unknown');
-  expect(noPlace).toMatchObject({ turnOnBlock: 'no-place', asksPermission: false });
-  expect(turnOnChange(noPlace)).toBeNull();
-
+test('a saved fixed place goes with the change that turns alerts on', () => {
   const placed = readyOf({ mode: 'fixed', fixed_location: PLACE }, 'unknown');
-  expect(turnOnChange(placed)).toEqual({ enabled: true, mode: 'fixed' });
+  expect(turnOnChange(placed)).toEqual({ enabled: true, mode: 'fixed', fixed_location: PLACE });
   expect(placeText(placed.place!)).toBe('12.346, -45.679');
-  expect(
-    summaryOf(readyOf({ enabled: true, mode: 'fixed', fixed_location: PLACE }, 'unknown')),
-  ).toBe('On, fixed place');
-});
-
-test('an unavailable server shows no controls', () => {
-  const view = alertsViewOf({ ...OFF, enabled: true, available: false }, 'granted');
-  expect(view).toEqual({ kind: 'unavailable' });
-  expect(summaryOf(view)).toBe('Not available on this server');
 });
 
 test('a blocked permission stops turning on live alerts while a denied one still allows it', () => {

@@ -1,5 +1,7 @@
 import type { AlertSettings, AlertSettingsChange } from '@/api/anomalyAlerts';
 
+import type { DraftPlace } from './draftPlace';
+
 // What the anomaly alert settings screen shows, decided here from the server's settings and the
 // phone's location permission, so the screen holds no rules of its own.
 
@@ -17,8 +19,10 @@ export interface ReadyAlertsView {
   /** Only ever the server's field: alerts are off until the user opts in. */
   enabled: boolean;
   mode: AlertMode;
-  /** The saved fixed place, whatever the mode. */
+  /** The fixed place: the saved one, whatever the mode, or while alerts are off the one held here. */
   place: { lat: number; lon: number } | null;
+  /** `place` is held on this phone only: the server keeps a place only for alerts that are on. */
+  placeHeld: boolean;
   /** The distance limit in km; null is the server's maximum. */
   rangeKm: number | null;
   maxRangeKm: number;
@@ -38,17 +42,21 @@ export type AlertsView = { kind: 'loading' } | { kind: 'unavailable' } | ReadyAl
 export function alertsViewOf(
   settings: AlertSettings | undefined,
   permission: LocationPermission,
+  draft: DraftPlace | null = null,
 ): AlertsView {
   if (!settings) return { kind: 'loading' };
   if (settings.available === false) return { kind: 'unavailable' };
   const { enabled, mode } = settings;
-  const place = settings.fixed_location;
+  // The server drops a place sent while alerts are off, so one chosen then waits on the phone.
+  const held = !enabled && !settings.fixed_location ? draft : null;
+  const place = settings.fixed_location ?? held;
   const live = mode === 'live';
   return {
     kind: 'ready',
     enabled,
     mode,
     place,
+    placeHeld: held !== null,
     rangeKm: settings.max_distance_km,
     maxRangeKm: settings.max_range_km,
     lastSentAt: settings.live_location_at === null ? null : settings.live_location_at * 1000,
@@ -60,9 +68,16 @@ export function alertsViewOf(
   };
 }
 
-/** The change that turns alerts on in the current mode, or null while something blocks it. */
+/**
+ * The one change that turns alerts on in the current mode, or null while something blocks it. A
+ * fixed place goes with it: the server keeps a place only together with turning alerts on.
+ */
 export function turnOnChange(view: ReadyAlertsView): AlertSettingsChange | null {
-  return view.turnOnBlock === null ? { enabled: true, mode: view.mode } : null;
+  if (view.turnOnBlock !== null) return null;
+  const { mode, place } = view;
+  return mode === 'fixed' && place
+    ? { enabled: true, mode, fixed_location: { lat: place.lat, lon: place.lon } }
+    : { enabled: true, mode };
 }
 
 const RANGE_NOT_POSITIVE = 'Enter a distance above 0 km.';

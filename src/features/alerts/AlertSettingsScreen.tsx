@@ -36,7 +36,7 @@ function Controls({ email, settings }: { email: string; settings: AlertSettings 
       <WhereFromCard alerts={alerts} />
       <DistanceCard alerts={alerts} />
       <Card title="Your location">
-        <ThemedText>{LOCATION_USE_TEXT[alerts.shownMode]}</ThemedText>
+        <ThemedText>{LOCATION_USE_TEXT[alerts.view.mode]}</ThemedText>
       </Card>
     </>
   );

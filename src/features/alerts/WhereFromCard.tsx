@@ -93,12 +93,11 @@ function LiveDetails({ alerts }: { alerts: Alerts }) {
   );
 }
 
-function FixedDetails({ alerts }: { alerts: Alerts }) {
-  const { spacing } = useTheme();
-  const { view, busy, locating, removePlace, saveCurrentPlace } = alerts;
+/** The two ways to set a fixed place; each one is saved or held as the alerts' state needs. */
+function PlaceActions({ alerts }: { alerts: Alerts }) {
+  const { busy, locating, saveCurrentPlace } = alerts;
   return (
-    <View style={{ gap: spacing.md }}>
-      <ThemedText>{view.place ? placeText(view.place) : 'No place set'}</ThemedText>
+    <>
       <Button label="Use my current location" disabled={busy} onPress={saveCurrentPlace} />
       {locating ? (
         <ThemedText variant="caption" color="secondary" accessibilityLiveRegion="polite">
@@ -106,6 +105,22 @@ function FixedDetails({ alerts }: { alerts: Alerts }) {
         </ThemedText>
       ) : null}
       <ChooseOnMapButton disabled={busy} />
+    </>
+  );
+}
+
+function FixedDetails({ alerts }: { alerts: Alerts }) {
+  const { spacing } = useTheme();
+  const { view, busy, removePlace } = alerts;
+  return (
+    <View style={{ gap: spacing.md }}>
+      <ThemedText>{view.place ? placeText(view.place) : 'No place set'}</ThemedText>
+      {view.placeHeld ? (
+        <ThemedText color="secondary">
+          This place stays on your phone until you turn alerts on.
+        </ThemedText>
+      ) : null}
+      <PlaceActions alerts={alerts} />
       {!view.enabled && view.place ? (
         <Button label="Remove place" variant="secondary" disabled={busy} onPress={removePlace} />
       ) : null}
@@ -122,17 +137,35 @@ function denialText(live: boolean, blocked: boolean): string {
     : "Location wasn't allowed, so alerts can't follow you. Allow it in your phone's settings, or use a fixed place.";
 }
 
-/** Location is refused: what that means here, and the two ways on. */
+/** Live alerts that cannot share yet: allow the location, or use a fixed place instead. */
+function LiveWays({ alerts }: { alerts: Alerts }) {
+  const { view, busy, offering, allowLocation, pickFixed } = alerts;
+  const canAllow = view.enabled && view.asksPermission;
+  return (
+    <>
+      {canAllow ? <Button label="Allow location" disabled={busy} onPress={allowLocation} /> : null}
+      {offering ? (
+        <PlaceActions alerts={alerts} />
+      ) : (
+        <Button
+          label="Use a fixed place instead"
+          variant={canAllow ? 'secondary' : 'primary'}
+          disabled={busy}
+          onPress={pickFixed}
+        />
+      )}
+    </>
+  );
+}
+
+/** Location is refused: what that means here, and the ways on. */
 function Denial({ alerts, blocked }: { alerts: Alerts; blocked: boolean }) {
   const { spacing } = useTheme();
-  const { busy, shownMode, pickFixed } = alerts;
-  const live = shownMode === 'live';
+  const live = alerts.view.mode === 'live';
   return (
     <View style={{ gap: spacing.md }}>
       <Notice tone="warning" text={denialText(live, blocked)} />
-      {live ? (
-        <Button label="Use a fixed place instead" disabled={busy} onPress={pickFixed} />
-      ) : null}
+      {live ? <LiveWays alerts={alerts} /> : null}
       <Button
         label="Open phone settings"
         variant="secondary"
@@ -145,8 +178,8 @@ function Denial({ alerts, blocked }: { alerts: Alerts; blocked: boolean }) {
 /** Whether alerts follow the phone or one saved place, and what each needs. */
 export function WhereFromCard({ alerts }: { alerts: Alerts }) {
   const { spacing } = useTheme();
-  const { shownMode, busy, denial, problem, pickLive, pickFixed } = alerts;
-  const live = shownMode === 'live';
+  const { view, busy, denial, offering, problem, pickLive, pickFixed } = alerts;
+  const live = view.mode === 'live';
   return (
     <Card title="Where from">
       <View accessibilityRole="radiogroup" accessibilityLabel="Where from">
@@ -155,7 +188,11 @@ export function WhereFromCard({ alerts }: { alerts: Alerts }) {
       </View>
       <View style={{ gap: spacing.md }}>
         {live ? <LiveDetails alerts={alerts} /> : <FixedDetails alerts={alerts} />}
-        {denial ? <Denial alerts={alerts} blocked={denial.blocked} /> : null}
+        {denial ? (
+          <Denial alerts={alerts} blocked={denial.blocked} />
+        ) : live && (offering || (view.enabled && view.asksPermission)) ? (
+          <LiveWays alerts={alerts} />
+        ) : null}
         {problem?.area === 'where' ? <Problem text={problem.text} /> : null}
       </View>
     </Card>
