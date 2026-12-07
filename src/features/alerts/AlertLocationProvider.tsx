@@ -5,6 +5,7 @@ import { alertSettingsQuery, queryClient, sendLiveLocation } from '@/api';
 import { useAuth } from '@/auth';
 import { useAppActive } from '@/features/map/useLiveAircraft';
 
+import { setDraftPlace } from './draftPlace';
 import { currentPlace, useLocationPermission, watchPlace } from './location';
 import { alertsViewOf } from './model';
 import { createLiveSharer, SHARING_LIMITS, type LiveSharer } from './sharing';
@@ -27,6 +28,10 @@ export function AlertLocationProvider({ children }: { children: ReactNode }) {
 
 // Keyed by the account, so everything here, the sharer included, ends with the sign-in.
 function LocationSharing({ email }: { email: string }) {
+  // The place held for the opt-in lasts as long as this sign-in, however often the settings screen
+  // and the place picker come and go inside it, and is gone at sign-out and at an account change.
+  useEffect(() => () => setDraftPlace(null), []);
+
   const active = useAppActive();
   const { permission } = useLocationPermission();
   const { data } = useQuery({ ...alertSettingsQuery(email), enabled: active });

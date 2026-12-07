@@ -12,6 +12,7 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -183,6 +184,10 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
   const lastBox = useLastMapBox();
   const mapRef = useRef<MapRef>(null);
   const frameRef = useRef<ViewInstance>(null);
+  const panelRef = useRef<ScrollViewInstance>(null);
+  // How much of the panel shows: the keyboard shrinks it, and the typed coordinates are scrolled
+  // into what is left.
+  const [panelHeight, setPanelHeight] = useState(0);
   // The screen's top in window coordinates: below the header, where the keyboard's offset starts.
   const [frameTop, setFrameTop] = useState(0);
   // The camera reads its start once, so it is decided once.
@@ -337,6 +342,8 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
           <CentrePin />
         </View>
         <ScrollView
+          ref={panelRef}
+          onLayout={(event) => setPanelHeight(event.nativeEvent.layout.height)}
           bounces={false}
           keyboardShouldPersistTaps="handled"
           style={{
@@ -367,7 +374,12 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
             disabled={saving || !loaded}
             onPress={() => void submit(readPin)}
           />
-          <PlaceFields disabled={saving} onUse={(place) => void submit(async () => place)} />
+          <PlaceFields
+            disabled={saving}
+            onUse={(place) => void submit(async () => place)}
+            scrollRef={panelRef}
+            visibleHeight={panelHeight}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

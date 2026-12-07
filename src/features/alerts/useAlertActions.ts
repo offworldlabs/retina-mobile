@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import {
   alertSettingsQuery,
@@ -60,10 +60,6 @@ export function useAlertActions(email: string, settings: AlertSettings) {
   // shown, and the server stays live until a place is sent with the change of mode.
   const [offerPlace, setOfferPlace] = useState(false);
   const draft = useDraftPlace();
-
-  // The place held for the opt-in lives only while this screen does, so it ends with the
-  // sign-in and with this account's screen.
-  useEffect(() => () => setDraftPlace(null), []);
 
   const view = readyOf(settings, permission, draft);
   if (!view) return null;

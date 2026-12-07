@@ -7,7 +7,7 @@ import { queryClient, QueryProvider, type AlertSettings } from '@/api';
 import { clearSession, saveSession } from '@/auth/tokenStore';
 
 import { AlertSettingsScreen } from '../AlertSettingsScreen';
-import { getDraftPlace } from '../draftPlace';
+import { getDraftPlace, setDraftPlace } from '../draftPlace';
 import { currentPlace, openLocationSettings, useLocationPermission } from '../location';
 import type { LocationPermission } from '../model';
 
@@ -149,6 +149,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
   gate = Promise.resolve();
+  setDraftPlace(null);
   mockPhone.request.mockReset();
   await clearSession();
 });
@@ -208,12 +209,16 @@ test('when the server has alerts switched off, the screen offers nothing and nev
 
 test('a place chosen while alerts are off is held on the phone and sent with the one change that turns them on', async () => {
   jest.mocked(currentPlace).mockResolvedValue({ ...PLACE, accuracyM: 10 });
-  const patches = await open({ mode: 'fixed' }, 'granted');
+  let patches = await open({ mode: 'fixed' }, 'granted');
   await press('Use my current location');
   expect(patches).toEqual([]);
   expect(texts()).toContain('10.250, 20.750');
   expect(texts()).toContain('This place stays on your phone until you turn alerts on.');
   expect(labelled(SWITCH).props.disabled).toBe(false);
+
+  await close();
+  patches = await open({ mode: 'fixed' }, 'granted');
+  expect(texts()).toContain('10.250, 20.750');
 
   await flip(true);
   expect(patches).toEqual([{ enabled: true, mode: 'fixed', fixed_location: PLACE }]);

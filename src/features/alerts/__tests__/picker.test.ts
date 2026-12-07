@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 import { act, createElement } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Keyboard, ScrollView, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 
@@ -158,4 +158,36 @@ test('the map says what it is, and the place under the pin is spoken once the pi
   expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledWith(
     'Place under the pin: 41.500, 31.500',
   );
+});
+
+test('the typed coordinates are scrolled above the keyboard once it is up, and again as the panel shrinks', async () => {
+  const shown: (() => void)[] = [];
+  jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: () => void) => {
+    if (name === 'keyboardDidShow') shown.push(listener);
+    return { remove: jest.fn() };
+  }) as never);
+  const keyboardUp = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
+  jest.spyOn(ScrollView.prototype, 'getInnerViewRef').mockReturnValue({} as never);
+  const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo');
+  // The form begins 300 down the panel's content and is 224 tall.
+  jest
+    .spyOn(View.prototype, 'measureLayout')
+    .mockImplementation(((_to: unknown, done: (...args: number[]) => void) =>
+      done(0, 300, 358, 224)) as never);
+  await open({ enabled: true });
+  await press('Type coordinates');
+  await act(async () => find('Latitude').props.onFocus({}));
+  const panel = root!.container.queryAll((n) => n.props.keyboardShouldPersistTaps === 'handled')[0];
+  const resize = (height: number) =>
+    act(async () => panel.props.onLayout({ nativeEvent: { layout: { height } } }));
+
+  await resize(210);
+  expect(scrollTo).not.toHaveBeenCalled();
+  keyboardUp.mockReturnValue(true);
+  await act(async () => shown.forEach((listener) => listener()));
+  // 210 shows less than the form's 224 tall: its top, the latitude, goes to the panel's top.
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 300, animated: true });
+  // At 260 the form fits with 12 to spare: its bottom meets the fold.
+  await resize(260);
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 276, animated: true });
 });

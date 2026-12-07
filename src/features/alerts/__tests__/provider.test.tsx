@@ -8,6 +8,7 @@ import { alertSettingsQuery, queryClient, QueryProvider, type AlertSettings } fr
 import { clearSession, saveSession } from '@/auth/tokenStore';
 
 import { AlertLocationProvider } from '..';
+import { getDraftPlace, setDraftPlace } from '../draftPlace';
 
 jest.mock('expo-constants', () => ({
   __esModule: true,
@@ -26,8 +27,13 @@ jest.mock('expo-secure-store', () => ({
   setItemAsync: jest.fn(),
   deleteItemAsync: jest.fn(),
 }));
+const mockAuth = { email: 'owner@example.com' as string | null };
 jest.mock('@/auth', () => ({
-  useAuth: () => ({ state: { status: 'signed-in', email: 'owner@example.com' } }),
+  useAuth: () => ({
+    state: mockAuth.email
+      ? { status: 'signed-in', email: mockAuth.email }
+      : { status: 'signed-out' },
+  }),
 }));
 jest.mock('expo-location', () => ({
   Accuracy: { Balanced: 3 },
@@ -73,15 +79,17 @@ async function settle(until: () => boolean = () => false) {
   }
 }
 
+const provider = () =>
+  createElement(QueryProvider, null, createElement(AlertLocationProvider, null));
+
 async function start() {
   root = createRoot();
-  await act(async () =>
-    root!.render(createElement(QueryProvider, null, createElement(AlertLocationProvider, null))),
-  );
+  await act(async () => root!.render(provider()));
 }
 
 beforeEach(async () => {
   jest.resetAllMocks();
+  mockAuth.email = session.email;
   [reads, puts] = [0, []];
   appListeners.clear();
   await appState('active');
@@ -182,4 +190,19 @@ test('starts no watch while the permission is denied or blocked, and one once it
   await settle(() => os.watchPositionAsync.mock.calls.length > 0);
   expect(os.watchPositionAsync).toHaveBeenCalledTimes(1);
   expect(os.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+});
+
+test('the place held for the next opt-in ends at an account change and at sign-out', async () => {
+  const signInAs = async (email: string | null) => {
+    mockAuth.email = email;
+    await act(async () => root!.render(provider()));
+  };
+  await start();
+  setDraftPlace({ lat: 10.25, lon: 20.75 });
+  await signInAs('other@example.com');
+  expect(getDraftPlace()).toBeNull();
+
+  setDraftPlace({ lat: 10.25, lon: 20.75 });
+  await signInAs(null);
+  expect(getDraftPlace()).toBeNull();
 });
