@@ -81,6 +81,8 @@ export function PushProvider({ children }: { children: ReactNode }) {
   const mounted = useRef(false);
   const stateRef = useRef(state);
   const taps = useRef({ seen: new Set<string>(), waiting: [] as Target[], coldStartRead: false });
+  // The newest tap's number, so a slower lookup for an older one does not undo it.
+  const newestTap = useRef(0);
   // The owner said no to the prompt on this device, on Android in an earlier run too (see
   // knowRefusal); cleared by a yes.
   const refused = useRef(false);
@@ -185,10 +187,12 @@ export function PushProvider({ children }: { children: ReactNode }) {
 
   const open = useCallback(
     async (target: Target) => {
+      newestTap.current += 1;
+      const tap = newestTap.current;
       if ('objectId' in target) {
         // The map, on the object while the feed lists it, else with a note that it is gone.
-        const focus = await alertFocusOf(target.objectId, stateRef.current);
-        if (!mounted.current) return;
+        const focus = await alertFocusOf(target.objectId, target.alertId, stateRef.current);
+        if (!mounted.current || tap !== newestTap.current) return;
         if (focus) {
           clearMapNote();
           requestMapFocus(focus);

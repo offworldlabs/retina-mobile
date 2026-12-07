@@ -3,6 +3,7 @@ import type { Href } from 'expo-router';
 
 import {
   alertSettingsQuery,
+  fetchAlertObjectId,
   fetchNetworkAircraft,
   fetchViewAircraft,
   myNodesQuery,
@@ -135,18 +136,38 @@ async function focusInNetwork(objectId: string): Promise<MapFocusRequest | null>
   }
 }
 
+async function focusOf(place: Place, objectId: string): Promise<MapFocusRequest | null> {
+  return (await focusNear(place, objectId)) ?? (await focusInNetwork(objectId));
+}
+
+/** The id the alert's object has now, which the server may have changed since the push. */
+async function currentObjectOf(alertId: string): Promise<string | null> {
+  try {
+    return await fetchAlertObjectId(alertId);
+  } catch {
+    // The alert has expired or was turned off, the session ended, or the server is out of reach.
+    return null;
+  }
+}
+
 /**
  * Where the map is to look for the object a push is about, as a search result is opened on it. The
  * public view feed is read around the account's place (its fixed place, or where the phone last
  * was), else around the middle of the map's last view; the whole-network feed, which only accounts
  * with data API access may read, comes after. The object is named by a hex the feed listed it
- * under, which the map's identity also knows it by after the server re-keys it. Null when neither
- * lists it or they cannot be read, signed in or not; never rejects.
+ * under, which the map's identity also knows it by after the server re-keys it. When neither feed
+ * lists the push's id and the account is signed in, the alert is asked for the id its object has
+ * now, which is looked for the same two ways, once. Null when none is listed or they cannot be
+ * read; never rejects.
  */
 export async function alertFocusOf(
   objectId: string,
+  alertId: string | undefined,
   state: AuthState,
 ): Promise<MapFocusRequest | null> {
   const place = (await accountPlaceOf(state)) ?? centreOf(lastMapBox());
-  return (await focusNear(place, objectId)) ?? (await focusInNetwork(objectId));
+  const focus = await focusOf(place, objectId);
+  if (focus || !alertId || state.status !== 'signed-in') return focus;
+  const current = await currentObjectOf(alertId);
+  return current && current !== objectId ? focusOf(place, current) : null;
 }

@@ -102,6 +102,10 @@ let aircraft: unknown[] | number = [];
 let alertSettings: unknown = null;
 let viewFeed: unknown[] = [];
 let viewBoxes: string[] = [];
+// The object each alert is keyed to now (an alert not listed is gone), once `lookupGate` opens.
+const PREDICTIONS = '/api/auth/me/anomaly-alerts/predictions/';
+let predictions: Record<string, string> = {};
+let lookupGate: Promise<void> = Promise.resolve();
 
 /** The server: records every request and answers the routes the app calls here. */
 function serve() {
@@ -119,6 +123,13 @@ function serve() {
       return new Response(null, { status: aircraft });
     if (path === '/api/radar/data/aircraft-live.json')
       viewBoxes.push(new URL(request.url).searchParams.get('bbox')!);
+    if (path.startsWith(PREDICTIONS)) {
+      await lookupGate;
+      const object_id = predictions[path.slice(PREDICTIONS.length)];
+      return new Response(object_id ? JSON.stringify({ object_id }) : null, {
+        status: object_id ? 200 : 404,
+      });
+    }
     const body =
       path === '/api/auth/me'
         ? { id: 'u-1', email: session.email, name: null }
@@ -154,18 +165,21 @@ function tap(identifier: string, nodeRef: string) {
   } as never;
 }
 
-function alertTap(identifier: string, objectId: string) {
+function alertTap(identifier: string, objectId: string, alertId = 'al-1') {
   return {
     actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
     notification: {
       date: 0,
       request: {
         identifier,
-        content: { data: { type: 'anomaly_alert', alert_id: 'al-1', object_id: objectId } },
+        content: { data: { type: 'anomaly_alert', alert_id: alertId, object_id: objectId } },
       },
     },
   } as never;
 }
+
+const predictionPaths = () =>
+  sent.map((r) => r.path).filter((path) => path.startsWith(PREDICTIONS));
 
 function setProjectId(id: string | null) {
   const extra = Constants.expoConfig!.extra as Record<string, unknown>;
@@ -211,6 +225,8 @@ beforeEach(() => {
   alertSettings = null;
   viewFeed = [];
   viewBoxes = [];
+  predictions = {};
+  lookupGate = Promise.resolve();
   [listeners.response, listeners.token, appState].forEach((set) => set.clear());
   os.addNotificationResponseReceivedListener.mockImplementation(listenOn(listeners.response));
   os.addPushTokenListener.mockImplementation(listenOn(listeners.token));
@@ -477,6 +493,7 @@ test('an alert tap finds the object in the view feed around the account place wh
   expect(pendingMapNote()).toBeNull();
   expect(nearby(viewBoxes[0])).toEqual([9.1, 19.1, 10.9, 20.9]);
   expect(sent.some((r) => r.path === '/api/v1/aircraft')).toBe(false);
+  expect(predictionPaths()).toEqual([]);
 
   // A live account: where the phone last was, read without asking for anything.
   queryClient.setQueryData(alertSettingsQuery(session.email).queryKey, {
@@ -494,4 +511,46 @@ test('an alert tap finds the object in the view feed around the account place wh
   expect(nearby(viewBoxes[1])).toEqual([-34.4, 150.2, -32.6, 152.3]);
   expect(phone.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
   expect(phone.getCurrentPositionAsync).not.toHaveBeenCalled();
+});
+
+test('an alert tap follows the alert to the object it was re-keyed to after the push was sent', async () => {
+  aircraft = [{ hex: 'mn0123456789', lat: 11.5, lon: 21.5 }];
+  predictions = { 'al-1': 'mn0123456789' };
+  await start(true);
+  await act(async () => emit(listeners.response, alertTap('a-7', 'abc123')));
+  await settle(() => mockRouter.navigate.mock.calls.length === 1);
+  expect(pendingMapFocus()).toMatchObject({ hex: 'mn0123456789', lat: 11.5, lon: 21.5 });
+  expect(pendingMapNote()).toBeNull();
+  expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
+  expect(predictionPaths()).toEqual([`${PREDICTIONS}al-1`]);
+});
+
+test('an alert tap whose alert is gone opens the map with the note', async () => {
+  await start(true);
+  await act(async () => emit(listeners.response, alertTap('a-8', 'abc123')));
+  await settle(() => mockRouter.navigate.mock.calls.length === 1);
+  expect(predictionPaths()).toEqual([`${PREDICTIONS}al-1`]);
+  expect(pendingMapFocus()).toBeNull();
+  expect(pendingMapNote()).toMatchObject({ text: 'That object is no longer in view.' });
+  expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
+});
+
+test('a slow lookup for an older alert tap does not replace what a newer tap opened', async () => {
+  aircraft = [
+    { hex: 'def456', lat: 10, lon: 20 },
+    { hex: 'mn0123456789', lat: 11, lon: 21 },
+  ];
+  predictions = { 'al-1': 'mn0123456789' };
+  let release: () => void = () => undefined;
+  lookupGate = new Promise<void>((resolve) => (release = resolve));
+  await start(true);
+  await act(async () => emit(listeners.response, alertTap('a-9', 'abc123', 'al-1')));
+  await act(async () => emit(listeners.response, alertTap('a-10', 'def456', 'al-2')));
+  await settle(() => mockRouter.navigate.mock.calls.length === 1 && predictionPaths().length === 1);
+  expect(pendingMapFocus()).toMatchObject({ hex: 'def456' });
+
+  release();
+  await settle();
+  expect(pendingMapFocus()).toMatchObject({ hex: 'def456' });
+  expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
 });

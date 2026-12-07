@@ -123,6 +123,7 @@ export {
 } from './push';
 export {
   alertSettingsQuery,
+  fetchAlertObjectId,
   fetchAlertSettings,
   sendLiveLocation,
   updateAlertSettings,

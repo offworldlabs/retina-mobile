@@ -24,6 +24,7 @@ export interface LiveFix {
 
 const SETTINGS_PATH = '/api/auth/me/anomaly-alerts';
 const LOCATION_PATH = '/api/auth/me/anomaly-alerts/location';
+const PREDICTION_PATH = '/api/auth/me/anomaly-alerts/predictions/{alert_id}';
 
 function pointOf(data: unknown): Schemas['FixedLocation'] | null {
   if (!isRecord(data) || typeof data.lat !== 'number' || typeof data.lon !== 'number') return null;
@@ -102,6 +103,26 @@ export async function sendLiveLocation(fix: LiveFix, client: ApiClient = api): P
   await client.put(LOCATION_PATH, {
     body: { lat: fix.lat, lon: fix.lon, accuracy_m: fix.accuracyM, observed_at: fix.observedAt },
   });
+}
+
+/**
+ * The id the public feed lists an alert's object under now, which can differ from the one its push
+ * named: the server re-keys an alert to the object's current id. A 404 (the alert expired, or
+ * alerts were turned off) and any other refusal are thrown as they are.
+ */
+export async function fetchAlertObjectId(
+  alertId: string,
+  signal?: AbortSignal,
+  client: ApiClient = api,
+): Promise<string> {
+  const data: unknown = await client.get(PREDICTION_PATH, {
+    params: { path: { alert_id: alertId } },
+    signal,
+  });
+  if (!isRecord(data) || typeof data.object_id !== 'string' || data.object_id === '') {
+    throw new InvalidResponseError(`GET ${PREDICTION_PATH}: expected { object_id }`);
+  }
+  return data.object_id;
 }
 
 export const alertSettingsQuery = (email: string) =>

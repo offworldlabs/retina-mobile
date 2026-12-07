@@ -17,8 +17,8 @@ export const CHANNEL_ID = 'node-status';
 /** The Android channel the server names in every anomalous-object push. */
 export const ALERT_CHANNEL_ID = 'anomaly-alerts';
 
-// The longest object id taken from a push's data, which anything could have put there.
-const MAX_OBJECT_ID_LENGTH = 64;
+// The longest object or alert id taken from a push's data, which anything could have put there.
+const MAX_ID_LENGTH = 64;
 
 export const CHECKING: PushPermission = { status: 'checking' };
 const UNDETERMINED: PushPermission = { status: 'undetermined' };
@@ -134,18 +134,20 @@ export function nodeRefOf(notification: Notification): string | null {
   return ours && typeof ref === 'string' && ref !== '' ? ref : null;
 }
 
-export type AlertTarget = { objectId: string };
+export type AlertTarget = { objectId: string; alertId: string | undefined };
 
 /**
- * The anomalous object a push from the server is about, by the id the public feed lists it under,
- * or null for any other data.
+ * The anomalous object a push from the server is about, by the id the public feed listed it under
+ * when the push was sent, and the alert that says which id it has now; null for any other data.
  */
 export function alertTargetOf(
   data: Record<string, unknown> | null | undefined,
 ): AlertTarget | null {
   const id = data?.object_id;
+  const alert = data?.alert_id;
   const ours = data?.type === 'anomaly_alert';
-  return ours && typeof id === 'string' && id !== '' && id.length <= MAX_OBJECT_ID_LENGTH
-    ? { objectId: id }
-    : null;
+  if (!ours || typeof id !== 'string' || id === '' || id.length > MAX_ID_LENGTH) return null;
+  const alertId =
+    typeof alert === 'string' && alert !== '' && alert.length <= MAX_ID_LENGTH ? alert : undefined;
+  return { objectId: id, alertId };
 }
