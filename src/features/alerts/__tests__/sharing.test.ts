@@ -47,6 +47,22 @@ test('sends the first fix at once, then only after the gap, a real move or the h
   expect(send).toHaveBeenCalledTimes(3);
 });
 
+test('holds the next fix once 1000 sends are made, until the first of them is a day old', async () => {
+  const { send, sharer, fix, advance } = setup();
+  for (let i = 0; i < 1000; i++) {
+    await sharer.offer(fix(i % 2 ? FAR : HOME));
+    advance(30_000);
+  }
+  expect(send).toHaveBeenCalledTimes(1000);
+
+  advance(86_400_000 - 30_000_000 - 1);
+  await sharer.offer(fix(HOME));
+  expect(send).toHaveBeenCalledTimes(1000);
+  advance(1);
+  await sharer.offer(fix(HOME));
+  expect(send).toHaveBeenCalledTimes(1001);
+});
+
 test('stops sending and says so after a 409, until the session is reset', async () => {
   const { send, onHalt, sharer, fix, advance } = setup();
   send.mockRejectedValueOnce(new HttpError(409, null));

@@ -51,14 +51,18 @@ function LocationSharing({ email }: { email: string }) {
 
     let over = false;
     let stopWatch: (() => void) | null = null;
-    // Neither an iPhone nor a still Android phone reports a fix without moving, so a phone that
-    // stays put would never send its heartbeat. Twice per heartbeat, because the sharer counts
-    // it from the end of the last send, and a tick exactly one heartbeat later falls just short.
-    const heartbeat = setInterval(() => {
+    const offerFreshPlace = () => {
       void currentPlace().then((place) => {
         if (!over && place) void sharer.offer({ ...place, observedAtMs: Date.now() });
       });
-    }, SHARING_LIMITS.HEARTBEAT_MS / 2);
+    };
+    // Neither an iPhone nor a still Android phone reports a fix without moving, so a phone that
+    // stays put would never send its heartbeat. Twice per heartbeat, because the sharer counts
+    // it from the end of the last send, and a tick exactly one heartbeat later falls just short.
+    const heartbeat = setInterval(offerFreshPlace, SHARING_LIMITS.HEARTBEAT_MS / 2);
+    // The watch may open with a cached fix the sharer refuses as too old, and then a phone that
+    // stays put would wait for the first tick.
+    offerFreshPlace();
     const end = () => {
       over = true;
       clearInterval(heartbeat);

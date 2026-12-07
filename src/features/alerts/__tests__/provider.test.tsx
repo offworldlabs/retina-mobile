@@ -91,6 +91,7 @@ beforeEach(async () => {
   });
   os.getForegroundPermissionsAsync.mockResolvedValue(permission('granted'));
   os.watchPositionAsync.mockResolvedValue({ remove: stop });
+  os.getCurrentPositionAsync.mockRejectedValue(new Error('no fix'));
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const request = input as Request;
     const { pathname } = new URL(request.url);
@@ -131,6 +132,23 @@ test('shares the phone location while alerts are on in live mode, without asking
     },
   ]);
   expect(os.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+});
+
+test('sends the first location from a fresh read when the first watch fix is stale', async () => {
+  const coords = { latitude: 10.25, longitude: 20.75, accuracy: 12 };
+  os.getCurrentPositionAsync.mockResolvedValue({ coords, timestamp: Date.now() } as never);
+  await start();
+  await settle(() => os.watchPositionAsync.mock.calls.length > 0);
+  const [, onFix] = os.watchPositionAsync.mock.calls[0];
+  await act(async () => onFix({ coords, timestamp: Date.now() - 600_000 } as never));
+  await settle(() => puts.length > 0);
+  expect(puts).toHaveLength(1);
+
+  await act(async () =>
+    onFix({ coords: { ...coords, latitude: 10.26 }, timestamp: Date.now() } as never),
+  );
+  await settle();
+  expect(puts).toHaveLength(1);
 });
 
 test('stops watching when the app goes to the background and when alerts are switched off', async () => {
