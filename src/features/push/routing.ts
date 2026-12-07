@@ -4,11 +4,14 @@ import {
   fetchAlertObject,
   fetchNetworkAircraft,
   fetchViewAircraft,
+  HttpError,
   myNodesQuery,
+  NetworkError,
   queryClient,
-  type AlertObject,
+  TimeoutError,
   type SearchAircraft,
 } from '@/api';
+import { isOffline, subscribe } from '@/api/network';
 import type { AuthState } from '@/auth';
 import { WHOLE_NETWORK } from '@/features/aircraft/search';
 import { feedBoxOf, type FeedBox } from '@/features/map/feed';
@@ -105,35 +108,66 @@ function focusIn(
   return null;
 }
 
-async function focusNear(
-  place: Place,
-  objectIds: readonly string[],
-): Promise<MapFocusRequest | null> {
-  try {
+// A tap made while the OS still says there is no connection (as the app is just back from the
+// background) waits this long at most for it before asking.
+const ONLINE_WAIT_MS = 3000;
+// A lookup that found nothing because a request got no answer is made once more after this long.
+const RETRY_AFTER_MS = 1500;
+
+/** Resolves when the OS no longer says the device is offline, or after `waitMs`. */
+function whenOnline(waitMs: number): Promise<void> {
+  if (!isOffline()) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      unsubscribe();
+      resolve();
+    };
+    const unsubscribe = subscribe((offline) => {
+      if (!offline) done();
+    });
+    const timer = setTimeout(done, waitMs);
+  });
+}
+
+/** Whether the server was never heard from (as against it answering no, or answering badly). */
+function unanswered(error: unknown): boolean {
+  return (
+    error instanceof NetworkError ||
+    error instanceof TimeoutError ||
+    (error instanceof HttpError && error.status >= 500)
+  );
+}
+
+/** One pass over the lookups: the focus, and whether a request of it got no answer. */
+async function lookUp(
+  objectId: string,
+  alertId: string | undefined,
+  state: AuthState,
+): Promise<{ focus: MapFocusRequest | null; unreached: boolean }> {
+  let unreached = false;
+  const ask = async <T>(read: () => Promise<T>): Promise<T | null> => {
+    try {
+      return await read();
+    } catch (error) {
+      // A refusal (the alert expired or was turned off, the session ended, no data API access) is an
+      // answer; only the lack of one is worth asking again.
+      unreached ||= unanswered(error);
+      return null;
+    }
+  };
+  const current =
+    alertId && state.status === 'signed-in' ? await ask(() => fetchAlertObject(alertId)) : null;
+  const objectIds =
+    current && current.objectId !== objectId ? [objectId, current.objectId] : [objectId];
+  const place = current?.position ?? centreOf(lastMapBox());
+  const near = await ask(async () => {
     const box = boxAround(place);
     return box && focusIn((await fetchViewAircraft(box)).aircraft, objectIds);
-  } catch {
-    return null;
-  }
-}
-
-async function focusInNetwork(objectIds: readonly string[]): Promise<MapFocusRequest | null> {
-  try {
-    return focusIn(await fetchNetworkAircraft(WHOLE_NETWORK), objectIds);
-  } catch {
-    // Offline, or the account has no data API access: the feed refuses it.
-    return null;
-  }
-}
-
-/** What the server says of the alert's object now; null when it cannot say. */
-async function alertObjectOf(alertId: string): Promise<AlertObject | null> {
-  try {
-    return await fetchAlertObject(alertId);
-  } catch {
-    // The alert has expired or was turned off, the session ended, or the server is out of reach.
-    return null;
-  }
+  });
+  const focus =
+    near ?? (await ask(async () => focusIn(await fetchNetworkAircraft(WHOLE_NETWORK), objectIds)));
+  return { focus, unreached };
 }
 
 /**
@@ -144,15 +178,19 @@ async function alertObjectOf(alertId: string): Promise<AlertObject | null> {
  * and the alert's current one are both looked for, under any hex the map knows the object by. The
  * whole-network feed, which only accounts with data API access may read, comes after. Null when
  * none lists the object or they cannot be read; never rejects.
+ *
+ * A tap that finds nothing while a request got no answer (the network is not ready right after the
+ * app returns from the background) waits a moment and looks once more; that second pass is final.
+ * When every request was answered the null is immediate.
  */
 export async function alertFocusOf(
   objectId: string,
   alertId: string | undefined,
   state: AuthState,
 ): Promise<MapFocusRequest | null> {
-  const current = alertId && state.status === 'signed-in' ? await alertObjectOf(alertId) : null;
-  const objectIds =
-    current && current.objectId !== objectId ? [objectId, current.objectId] : [objectId];
-  const place = current?.position ?? centreOf(lastMapBox());
-  return (await focusNear(place, objectIds)) ?? (await focusInNetwork(objectIds));
+  await whenOnline(ONLINE_WAIT_MS);
+  const first = await lookUp(objectId, alertId, state);
+  if (first.focus || !first.unreached) return first.focus;
+  await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+  return (await lookUp(objectId, alertId, state)).focus;
 }

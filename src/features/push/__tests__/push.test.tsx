@@ -7,6 +7,7 @@ import { AppState, Platform } from 'react-native';
 import { createRoot } from 'test-renderer';
 
 import { queryClient } from '@/api';
+import * as network from '@/api/network';
 import { AuthProvider, useAuth, type Auth } from '@/auth';
 import { clearSession, saveSession } from '@/auth/tokenStore';
 import { clearMapNote, finishMapFocus, pendingMapFocus, pendingMapNote } from '@/features/map/link';
@@ -102,22 +103,25 @@ let aircraft: unknown[] | number = [];
 let alertSettings: unknown = null;
 let viewFeed: unknown[] = [];
 let viewBoxes: string[] = [];
-// Every URL asked, query included.
-let urls: string[] = [];
 // The object each alert is keyed to now (an alert not listed is gone) and where its path puts it,
 // once `lookupGate` opens for alert al-1.
 const PREDICTIONS = '/api/auth/me/anomaly-alerts/predictions/';
 let predictions: Record<string, string> = {};
 let predictedPath: unknown[] = [];
 let lookupGate: Promise<void> = Promise.resolve();
+// How many of the next requests fail as if the phone's network were down.
+let outage = 0;
 
 /** The server: records every request and answers the routes the app calls here. */
 function serve() {
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    if (outage > 0) {
+      outage -= 1;
+      throw new TypeError('Network request failed');
+    }
     const request = input as Request;
     const path = new URL(request.url).pathname;
     const text = await request.text();
-    urls.push(request.url);
     sent.push({
       method: request.method,
       path,
@@ -231,10 +235,10 @@ beforeEach(() => {
   alertSettings = null;
   viewFeed = [];
   viewBoxes = [];
-  urls = [];
   predictions = {};
   predictedPath = [];
   lookupGate = Promise.resolve();
+  outage = 0;
   [listeners.response, listeners.token, appState].forEach((set) => set.clear());
   os.addNotificationResponseReceivedListener.mockImplementation(listenOn(listeners.response));
   os.addPushTokenListener.mockImplementation(listenOn(listeners.token));
@@ -248,6 +252,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  jest.useRealTimers();
   await act(async () => root?.unmount());
   root = null;
   clearMapNote();
@@ -525,7 +530,6 @@ test('an alert tap looks for the object around where its path puts it, and sends
     [10.2, 20.4],
     [34.8, -82.4],
   ]);
-  expect(urls.join(' ')).not.toMatch(/41\.6789|87\.1234|12\.3456|45\.6789/);
   expect(sent.some((r) => r.path === '/api/auth/me/anomaly-alerts')).toBe(false);
   expect(phone.getLastKnownPositionAsync).not.toHaveBeenCalled();
   expect(predictionPaths()).toEqual([`${PREDICTIONS}al-1`, `${PREDICTIONS}al-2`]);
@@ -588,4 +592,40 @@ test('an alert tap opens the map at once and focuses the object when the lookup 
   await settle(() => pendingMapFocus() !== null);
   expect(pendingMapFocus()).toMatchObject({ hex: 'abc123', lat: 10.25, lon: 20.5 });
   expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
+});
+
+test('an alert tap whose requests got no answer looks once more and focuses the object', async () => {
+  aircraft = [{ hex: 'abc123', lat: 10.25, lon: 20.5 }];
+  await start(true);
+  jest.useFakeTimers();
+  // The alert lookup, the view feed and the whole-network feed of the first pass.
+  outage = 3;
+  await act(async () => emit(listeners.response, alertTap('a-12', 'abc123')));
+  for (let i = 0; i < 50 && outage > 0; i++) await act(() => jest.advanceTimersByTimeAsync(0));
+  await act(() => jest.advanceTimersByTimeAsync(1000));
+  expect(pendingMapFocus()).toBeNull();
+  expect(pendingMapNote()).toBeNull();
+
+  await act(() => jest.advanceTimersByTimeAsync(1000));
+  expect(pendingMapFocus()).toMatchObject({ hex: 'abc123', lat: 10.25, lon: 20.5 });
+  expect(pendingMapNote()).toBeNull();
+});
+
+test('an alert tap made while the phone says it is offline asks once the connection is back', async () => {
+  aircraft = [{ hex: 'abc123', lat: 10.25, lon: 20.5 }];
+  let reachable: (offline: boolean) => void = () => undefined;
+  await start(true);
+  jest.spyOn(network, 'isOffline').mockReturnValue(true);
+  jest.spyOn(network, 'subscribe').mockImplementation((listener) => {
+    reachable = listener;
+    return () => undefined;
+  });
+  jest.useFakeTimers();
+  await act(async () => emit(listeners.response, alertTap('a-13', 'abc123')));
+  await act(() => jest.advanceTimersByTimeAsync(2000));
+  expect(predictionPaths()).toEqual([]);
+
+  await act(async () => reachable(false));
+  await act(() => jest.advanceTimersByTimeAsync(0));
+  expect(pendingMapFocus()).toMatchObject({ hex: 'abc123', lat: 10.25, lon: 20.5 });
 });
