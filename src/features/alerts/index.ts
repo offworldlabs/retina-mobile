@@ -1,0 +1,1 @@
+export { AlertLocationProvider } from './AlertLocationProvider';

@@ -222,4 +222,8 @@ test('names the tab underneath on the API access back button, and never the tab 
       .title;
   const tabs = ['account', 'index', 'nodes', undefined, 'settings'];
   expect(tabs.map(backTitle)).toEqual(['Account', 'Map', 'My nodes', 'Map', 'Back']);
+  expect([mockOptions['account/alerts'], mockOptions['account/alerts-place']]).toEqual([
+    { headerShown: true, title: 'Anomaly alerts' },
+    { headerShown: true, title: 'Choose a place' },
+  ]);
 });
