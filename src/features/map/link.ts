@@ -69,6 +69,11 @@ export function setLastMapBox(box: FeedBox | null): void {
   if (box !== null) lastBox.set(box);
 }
 
+/** The box the map last sent to the feed, read once; useLastMapBox keeps it current. */
+export function lastMapBox(): FeedBox {
+  return lastBox.get();
+}
+
 /**
  * The box the map last sent to the feed, or the box around INITIAL_VIEW before the map has shown
  * one.

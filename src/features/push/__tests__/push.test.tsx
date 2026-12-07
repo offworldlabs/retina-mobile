@@ -1,11 +1,12 @@
 /// <reference types="jest" />
 import Constants from 'expo-constants';
+import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
 import { act, createElement, useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { createRoot } from 'test-renderer';
 
-import { queryClient } from '@/api';
+import { alertSettingsQuery, queryClient } from '@/api';
 import { AuthProvider, useAuth, type Auth } from '@/auth';
 import { clearSession, saveSession } from '@/auth/tokenStore';
 import { clearMapNote, finishMapFocus, pendingMapFocus, pendingMapNote } from '@/features/map/link';
@@ -42,6 +43,14 @@ jest.mock('expo-notifications', () => ({
   addPushTokenListener: jest.fn(),
 }));
 
+// The phone's position, answered by each test; asking for more than the last known one is a bug.
+jest.mock('expo-location', () => ({
+  getForegroundPermissionsAsync: jest.fn(),
+  getLastKnownPositionAsync: jest.fn(),
+  requestForegroundPermissionsAsync: jest.fn(),
+  getCurrentPositionAsync: jest.fn(),
+}));
+
 const mockRouter = { push: jest.fn(), navigate: jest.fn() };
 jest.mock('expo-router', () => ({ usePathname: () => '/', useRouter: () => mockRouter }));
 
@@ -65,6 +74,7 @@ const session = {
 };
 const roof = { node_id: 'node-7', node_ref: 'roof-1', status: 'active', location_private: false };
 const os = jest.mocked(Notifications);
+const phone = jest.mocked(Location);
 
 type Listener = (event: unknown) => void;
 const listeners = { response: new Set<Listener>(), token: new Set<Listener>() };
@@ -86,8 +96,12 @@ interface Sent {
 }
 let sent: Sent[] = [];
 let nodes: unknown[] = [];
-// The whole-network feed's aircraft; null for a feed that refuses the caller.
-let aircraft: unknown[] | null = [];
+// The whole-network feed's aircraft, or the status it refuses the caller with.
+let aircraft: unknown[] | number = [];
+// The account's alert settings (none read as not answered), and the view feed with the boxes asked.
+let alertSettings: unknown = null;
+let viewFeed: unknown[] = [];
+let viewBoxes: string[] = [];
 
 /** The server: records every request and answers the routes the app calls here. */
 function serve() {
@@ -101,16 +115,22 @@ function serve() {
       auth: request.headers.get('Authorization'),
       body: text ? JSON.parse(text) : null,
     });
-    if (path === '/api/v1/aircraft' && aircraft === null)
-      return new Response(null, { status: 401 });
+    if (path === '/api/v1/aircraft' && typeof aircraft === 'number')
+      return new Response(null, { status: aircraft });
+    if (path === '/api/radar/data/aircraft-live.json')
+      viewBoxes.push(new URL(request.url).searchParams.get('bbox')!);
     const body =
       path === '/api/auth/me'
         ? { id: 'u-1', email: session.email, name: null }
         : path === '/api/auth/me/nodes'
           ? nodes
-          : path === '/api/v1/aircraft'
-            ? { aircraft }
-            : null;
+          : path === '/api/auth/me/anomaly-alerts'
+            ? alertSettings
+            : path === '/api/radar/data/aircraft-live.json'
+              ? { aircraft: viewFeed }
+              : path === '/api/v1/aircraft'
+                ? { aircraft }
+                : null;
     return body === null
       ? new Response(null, { status: 204 })
       : new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
@@ -188,6 +208,9 @@ beforeEach(() => {
   sent = [];
   nodes = [roof];
   aircraft = [];
+  alertSettings = null;
+  viewFeed = [];
+  viewBoxes = [];
   [listeners.response, listeners.token, appState].forEach((set) => set.clear());
   os.addNotificationResponseReceivedListener.mockImplementation(listenOn(listeners.response));
   os.addPushTokenListener.mockImplementation(listenOn(listeners.token));
@@ -414,7 +437,7 @@ test('a tap on an alert opens the map on the object by any hex it is known by, e
 });
 
 test('the alert tap that started a signed-out app opens the map with a note when the feed refuses', async () => {
-  aircraft = null;
+  aircraft = 401;
   os.getLastNotificationResponse.mockReturnValue(alertTap('cold-2', 'abc123'));
   await start(false);
   await settle(() => mockRouter.navigate.mock.calls.length === 1);
@@ -422,4 +445,53 @@ test('the alert tap that started a signed-out app opens the map with a note when
   expect(pendingMapFocus()).toBeNull();
   expect(pendingMapNote()).toMatchObject({ text: 'That object is no longer in view.' });
   expect(os.clearLastNotificationResponse).toHaveBeenCalled();
+});
+
+test('an alert tap finds the object in the view feed around the account place when the network feed refuses it', async () => {
+  alertSettings = {
+    enabled: true,
+    mode: 'fixed',
+    fixed_location: { lat: 10, lon: 20 },
+    max_distance_km: null,
+    max_range_km: 20,
+    live_location_at: null,
+    available: true,
+  };
+  aircraft = 403;
+  viewFeed = [{ hex: 'abc123', lat: 10.25, lon: 20.5, flight: 'TST42 ' }];
+  await start(true);
+  const tapOn = async (id: string, objectId: string) => {
+    mockRouter.navigate.mockClear();
+    await act(async () => emit(listeners.response, alertTap(id, objectId)));
+    await settle(() => mockRouter.navigate.mock.calls.length === 1);
+  };
+  const nearby = (box: string) => box.split(',').map((edge) => Math.round(Number(edge) * 10) / 10);
+
+  await tapOn('a-5', 'abc123');
+  expect(pendingMapFocus()).toMatchObject({
+    hex: 'abc123',
+    lat: 10.25,
+    lon: 20.5,
+    callsign: 'TST42',
+  });
+  expect(pendingMapNote()).toBeNull();
+  expect(nearby(viewBoxes[0])).toEqual([9.1, 19.1, 10.9, 20.9]);
+  expect(sent.some((r) => r.path === '/api/v1/aircraft')).toBe(false);
+
+  // A live account: where the phone last was, read without asking for anything.
+  queryClient.setQueryData(alertSettingsQuery(session.email).queryKey, {
+    ...(alertSettings as object),
+    mode: 'live',
+    fixed_location: null,
+  } as never);
+  phone.getForegroundPermissionsAsync.mockResolvedValue({ granted: true } as never);
+  phone.getLastKnownPositionAsync.mockResolvedValue({
+    coords: { latitude: -33.5, longitude: 151.25 },
+  } as never);
+  viewFeed = [{ hex: 'def456', lat: -33.25, lon: 151.5 }];
+  await tapOn('a-6', 'def456');
+  expect(pendingMapFocus()).toMatchObject({ hex: 'def456', lat: -33.25, lon: 151.5 });
+  expect(nearby(viewBoxes[1])).toEqual([-34.4, 150.2, -32.6, 152.3]);
+  expect(phone.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+  expect(phone.getCurrentPositionAsync).not.toHaveBeenCalled();
 });

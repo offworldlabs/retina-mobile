@@ -187,7 +187,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
     async (target: Target) => {
       if ('objectId' in target) {
         // The map, on the object while the feed lists it, else with a note that it is gone.
-        const focus = await alertFocusOf(target.objectId);
+        const focus = await alertFocusOf(target.objectId, stateRef.current);
         if (!mounted.current) return;
         if (focus) {
           clearMapNote();
