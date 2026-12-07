@@ -6,7 +6,7 @@ import { act, createElement, useEffect } from 'react';
 import { AppState, Platform } from 'react-native';
 import { createRoot } from 'test-renderer';
 
-import { alertSettingsQuery, queryClient } from '@/api';
+import { queryClient } from '@/api';
 import { AuthProvider, useAuth, type Auth } from '@/auth';
 import { clearSession, saveSession } from '@/auth/tokenStore';
 import { clearMapNote, finishMapFocus, pendingMapFocus, pendingMapNote } from '@/features/map/link';
@@ -102,9 +102,13 @@ let aircraft: unknown[] | number = [];
 let alertSettings: unknown = null;
 let viewFeed: unknown[] = [];
 let viewBoxes: string[] = [];
-// The object each alert is keyed to now (an alert not listed is gone), once `lookupGate` opens.
+// Every URL asked, query included.
+let urls: string[] = [];
+// The object each alert is keyed to now (an alert not listed is gone) and where its path puts it,
+// once `lookupGate` opens for alert al-1.
 const PREDICTIONS = '/api/auth/me/anomaly-alerts/predictions/';
 let predictions: Record<string, string> = {};
+let predictedPath: unknown[] = [];
 let lookupGate: Promise<void> = Promise.resolve();
 
 /** The server: records every request and answers the routes the app calls here. */
@@ -113,6 +117,7 @@ function serve() {
     const request = input as Request;
     const path = new URL(request.url).pathname;
     const text = await request.text();
+    urls.push(request.url);
     sent.push({
       method: request.method,
       path,
@@ -124,9 +129,10 @@ function serve() {
     if (path === '/api/radar/data/aircraft-live.json')
       viewBoxes.push(new URL(request.url).searchParams.get('bbox')!);
     if (path.startsWith(PREDICTIONS)) {
-      await lookupGate;
-      const object_id = predictions[path.slice(PREDICTIONS.length)];
-      return new Response(object_id ? JSON.stringify({ object_id }) : null, {
+      const alertId = path.slice(PREDICTIONS.length);
+      if (alertId === 'al-1') await lookupGate;
+      const object_id = predictions[alertId];
+      return new Response(object_id ? JSON.stringify({ object_id, path: predictedPath }) : null, {
         status: object_id ? 200 : 404,
       });
     }
@@ -225,7 +231,9 @@ beforeEach(() => {
   alertSettings = null;
   viewFeed = [];
   viewBoxes = [];
+  urls = [];
   predictions = {};
+  predictedPath = [];
   lookupGate = Promise.resolve();
   [listeners.response, listeners.token, appState].forEach((set) => set.clear());
   os.addNotificationResponseReceivedListener.mockImplementation(listenOn(listeners.response));
@@ -463,27 +471,42 @@ test('the alert tap that started a signed-out app opens the map with a note when
   expect(os.clearLastNotificationResponse).toHaveBeenCalled();
 });
 
-test('an alert tap finds the object in the view feed around the account place when the network feed refuses it', async () => {
+test('an alert tap looks for the object around where its path puts it, and sends no position of the account or the phone', async () => {
+  const place = { lat: 41.6789, lon: -87.1234 };
   alertSettings = {
     enabled: true,
-    mode: 'fixed',
-    fixed_location: { lat: 10, lon: 20 },
+    mode: 'live',
+    fixed_location: place,
     max_distance_km: null,
     max_range_km: 20,
     live_location_at: null,
     available: true,
   };
+  phone.getForegroundPermissionsAsync.mockResolvedValue({ granted: true } as never);
+  phone.getLastKnownPositionAsync.mockResolvedValue({
+    coords: { latitude: 12.3456, longitude: -45.6789 },
+  } as never);
   aircraft = 403;
   viewFeed = [{ hex: 'abc123', lat: 10.25, lon: 20.5, flight: 'TST42 ' }];
+  predictions = { 'al-1': 'abc123' };
+  const now = Date.now() / 1000;
+  predictedPath = [
+    { t: now - 600, lat: 8, lon: 18 },
+    { t: now + 5, lat: 10.2, lon: 20.4 },
+    { t: now + 600, lat: 12, lon: 22 },
+  ];
   await start(true);
-  const tapOn = async (id: string, objectId: string) => {
+  const tapOn = async (id: string, alertId: string) => {
     mockRouter.navigate.mockClear();
-    await act(async () => emit(listeners.response, alertTap(id, objectId)));
-    await settle(() => mockRouter.navigate.mock.calls.length === 1);
+    await act(async () => emit(listeners.response, alertTap(id, 'abc123', alertId)));
+    await settle(() => mockRouter.navigate.mock.calls.length === 1 && pendingMapFocus() !== null);
   };
-  const nearby = (box: string) => box.split(',').map((edge) => Math.round(Number(edge) * 10) / 10);
+  const middleOf = (box: string) => {
+    const [south, west, north, east] = box.split(',').map(Number);
+    return [(south + north) / 2, (west + east) / 2].map((edge) => Math.round(edge * 10) / 10);
+  };
 
-  await tapOn('a-5', 'abc123');
+  await tapOn('a-5', 'al-1');
   expect(pendingMapFocus()).toMatchObject({
     hex: 'abc123',
     lat: 10.25,
@@ -491,30 +514,25 @@ test('an alert tap finds the object in the view feed around the account place wh
     callsign: 'TST42',
   });
   expect(pendingMapNote()).toBeNull();
-  expect(nearby(viewBoxes[0])).toEqual([9.1, 19.1, 10.9, 20.9]);
   expect(sent.some((r) => r.path === '/api/v1/aircraft')).toBe(false);
-  expect(predictionPaths()).toEqual([]);
 
-  // A live account: where the phone last was, read without asking for anything.
-  queryClient.setQueryData(alertSettingsQuery(session.email).queryKey, {
-    ...(alertSettings as object),
-    mode: 'live',
-    fixed_location: null,
-  } as never);
-  phone.getForegroundPermissionsAsync.mockResolvedValue({ granted: true } as never);
-  phone.getLastKnownPositionAsync.mockResolvedValue({
-    coords: { latitude: -33.5, longitude: 151.25 },
-  } as never);
-  viewFeed = [{ hex: 'def456', lat: -33.25, lon: 151.5 }];
-  await tapOn('a-6', 'def456');
-  expect(pendingMapFocus()).toMatchObject({ hex: 'def456', lat: -33.25, lon: 151.5 });
-  expect(nearby(viewBoxes[1])).toEqual([-34.4, 150.2, -32.6, 152.3]);
-  expect(phone.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
-  expect(phone.getCurrentPositionAsync).not.toHaveBeenCalled();
+  // No answer for the alert: the middle of the map's last view, which no map has moved yet.
+  finishMapFocus(pendingMapFocus()!.seq);
+  await tapOn('a-6', 'al-2');
+  expect(pendingMapFocus()).toMatchObject({ hex: 'abc123' });
+
+  expect(viewBoxes.map(middleOf)).toEqual([
+    [10.2, 20.4],
+    [34.8, -82.4],
+  ]);
+  expect(urls.join(' ')).not.toMatch(/41\.6789|87\.1234|12\.3456|45\.6789/);
+  expect(sent.some((r) => r.path === '/api/auth/me/anomaly-alerts')).toBe(false);
+  expect(phone.getLastKnownPositionAsync).not.toHaveBeenCalled();
+  expect(predictionPaths()).toEqual([`${PREDICTIONS}al-1`, `${PREDICTIONS}al-2`]);
 });
 
 test('an alert tap follows the alert to the object it was re-keyed to after the push was sent', async () => {
-  aircraft = [{ hex: 'mn0123456789', lat: 11.5, lon: 21.5 }];
+  aircraft = [{ hex: 'mn0123456789', lat: 11.5, lon: 21.5, adsb_hex: 'def456' }];
   predictions = { 'al-1': 'mn0123456789' };
   await start(true);
   await act(async () => emit(listeners.response, alertTap('a-7', 'abc123')));
@@ -546,11 +564,28 @@ test('a slow lookup for an older alert tap does not replace what a newer tap ope
   await start(true);
   await act(async () => emit(listeners.response, alertTap('a-9', 'abc123', 'al-1')));
   await act(async () => emit(listeners.response, alertTap('a-10', 'def456', 'al-2')));
-  await settle(() => mockRouter.navigate.mock.calls.length === 1 && predictionPaths().length === 1);
+  await settle(() => pendingMapFocus() !== null);
   expect(pendingMapFocus()).toMatchObject({ hex: 'def456' });
 
   release();
   await settle();
   expect(pendingMapFocus()).toMatchObject({ hex: 'def456' });
+  expect(mockRouter.navigate.mock.calls).toEqual([['/'], ['/']]);
+});
+
+test('an alert tap opens the map at once and focuses the object when the lookup returns', async () => {
+  aircraft = [{ hex: 'abc123', lat: 10.25, lon: 20.5 }];
+  let release: () => void = () => undefined;
+  lookupGate = new Promise<void>((resolve) => (release = resolve));
+  await start(true);
+  await act(async () => emit(listeners.response, alertTap('a-11', 'abc123')));
+  await settle(() => predictionPaths().length === 1);
+  expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
+  expect(pendingMapFocus()).toBeNull();
+  expect(pendingMapNote()).toBeNull();
+
+  release();
+  await settle(() => pendingMapFocus() !== null);
+  expect(pendingMapFocus()).toMatchObject({ hex: 'abc123', lat: 10.25, lon: 20.5 });
   expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
 });

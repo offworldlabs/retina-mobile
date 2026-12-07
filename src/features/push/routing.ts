@@ -1,13 +1,12 @@
-import * as Location from 'expo-location';
 import type { Href } from 'expo-router';
 
 import {
-  alertSettingsQuery,
-  fetchAlertObjectId,
+  fetchAlertObject,
   fetchNetworkAircraft,
   fetchViewAircraft,
   myNodesQuery,
   queryClient,
+  type AlertObject,
   type SearchAircraft,
 } from '@/api';
 import type { AuthState } from '@/auth';
@@ -40,41 +39,14 @@ export const OBJECT_GONE_NOTE = 'That object is no longer in view.';
 
 type Place = { lat: number; lon: number };
 
-// An alert only names objects that can come into view of the account's place, so the object is
-// looked for this far from it.
+// The object is looked for this far from where its path puts it (or, with no path, from the middle
+// of the map's last view).
 const LOOK_RADIUS_KM = 100;
 const KM_PER_DEGREE = 111;
 // The server cuts a box longer than MAP_VIEWPORT_MAX_KM (500 by default) down around its centre
 // (services/viewport.py); this stays a little under, whatever the latitude.
 const MAX_BOX_KM = 480;
 const RADIANS = Math.PI / 180;
-
-function placeOf(lat: number, lon: number): Place | null {
-  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
-}
-
-/**
- * The place the account's alerts are for: the fixed place it saved, or where the phone last was
- * while the app may read that, never asking to and never starting a fix. Null when there is none.
- */
-async function accountPlaceOf(state: AuthState): Promise<Place | null> {
-  if (state.status !== 'signed-in') return null;
-  try {
-    const query = alertSettingsQuery(state.email);
-    const settings =
-      queryClient.getQueryData(query.queryKey) ?? (await queryClient.fetchQuery(query));
-    if (settings.mode === 'fixed') {
-      return (
-        settings.fixed_location && placeOf(settings.fixed_location.lat, settings.fixed_location.lon)
-      );
-    }
-    if (!(await Location.getForegroundPermissionsAsync()).granted) return null;
-    const last = await Location.getLastKnownPositionAsync();
-    return last && placeOf(last.coords.latitude, last.coords.longitude);
-  } catch {
-    return null;
-  }
-}
 
 /** The middle of a feed box, across the antimeridian too. */
 function centreOf([south, west, north, east]: FeedBox): Place {
@@ -96,8 +68,14 @@ function boxAround({ lat, lon }: Place): FeedBox | null {
   return feedBoxOf({ south, north, west: lon - halfLon, east: lon + halfLon });
 }
 
-/** The object's place among `rows`, under any hex the map knows it by, as a search result opens. */
-function focusIn(rows: readonly SearchAircraft[], objectId: string): MapFocusRequest | null {
+/**
+ * The place of the first of `objectIds` among `rows`, under any hex the map knows it by, as a
+ * search result opens.
+ */
+function focusIn(
+  rows: readonly SearchAircraft[],
+  objectIds: readonly string[],
+): MapFocusRequest | null {
   const identity = createAircraftIdentity();
   const shown = identity.resolve(
     rows.map((row) => ({
@@ -113,37 +91,45 @@ function focusIn(rows: readonly SearchAircraft[], objectId: string): MapFocusReq
     })),
     Date.now(),
   );
-  const found = shown.get(identity.idFor(objectId));
-  if (!found) return null;
-  return { hex: found.hex, lat: found.lat, lon: found.lon, callsign: found.flight?.trim() || null };
+  for (const objectId of objectIds) {
+    const found = shown.get(identity.idFor(objectId));
+    if (found) {
+      return {
+        hex: found.hex,
+        lat: found.lat,
+        lon: found.lon,
+        callsign: found.flight?.trim() || null,
+      };
+    }
+  }
+  return null;
 }
 
-async function focusNear(place: Place, objectId: string): Promise<MapFocusRequest | null> {
+async function focusNear(
+  place: Place,
+  objectIds: readonly string[],
+): Promise<MapFocusRequest | null> {
   try {
     const box = boxAround(place);
-    return box && focusIn((await fetchViewAircraft(box)).aircraft, objectId);
+    return box && focusIn((await fetchViewAircraft(box)).aircraft, objectIds);
   } catch {
     return null;
   }
 }
 
-async function focusInNetwork(objectId: string): Promise<MapFocusRequest | null> {
+async function focusInNetwork(objectIds: readonly string[]): Promise<MapFocusRequest | null> {
   try {
-    return focusIn(await fetchNetworkAircraft(WHOLE_NETWORK), objectId);
+    return focusIn(await fetchNetworkAircraft(WHOLE_NETWORK), objectIds);
   } catch {
     // Offline, or the account has no data API access: the feed refuses it.
     return null;
   }
 }
 
-async function focusOf(place: Place, objectId: string): Promise<MapFocusRequest | null> {
-  return (await focusNear(place, objectId)) ?? (await focusInNetwork(objectId));
-}
-
-/** The id the alert's object has now, which the server may have changed since the push. */
-async function currentObjectOf(alertId: string): Promise<string | null> {
+/** What the server says of the alert's object now; null when it cannot say. */
+async function alertObjectOf(alertId: string): Promise<AlertObject | null> {
   try {
-    return await fetchAlertObjectId(alertId);
+    return await fetchAlertObject(alertId);
   } catch {
     // The alert has expired or was turned off, the session ended, or the server is out of reach.
     return null;
@@ -151,23 +137,22 @@ async function currentObjectOf(alertId: string): Promise<string | null> {
 }
 
 /**
- * Where the map is to look for the object a push is about, as a search result is opened on it. The
- * public view feed is read around the account's place (its fixed place, or where the phone last
- * was), else around the middle of the map's last view; the whole-network feed, which only accounts
- * with data API access may read, comes after. The object is named by a hex the feed listed it
- * under, which the map's identity also knows it by after the server re-keys it. When neither feed
- * lists the push's id and the account is signed in, the alert is asked for the id its object has
- * now, which is looked for the same two ways, once. Null when none is listed or they cannot be
- * read; never rejects.
+ * Where the map is to look for the object a push is about, as a search result is opened on it. A
+ * signed-in account's alert is asked for the object it has now and where its path puts it, and the
+ * public view feed is read around that place; without an answer it is read around the middle of
+ * the map's last view. The account's own place is never used: it would be in the URL. The push's id
+ * and the alert's current one are both looked for, under any hex the map knows the object by. The
+ * whole-network feed, which only accounts with data API access may read, comes after. Null when
+ * none lists the object or they cannot be read; never rejects.
  */
 export async function alertFocusOf(
   objectId: string,
   alertId: string | undefined,
   state: AuthState,
 ): Promise<MapFocusRequest | null> {
-  const place = (await accountPlaceOf(state)) ?? centreOf(lastMapBox());
-  const focus = await focusOf(place, objectId);
-  if (focus || !alertId || state.status !== 'signed-in') return focus;
-  const current = await currentObjectOf(alertId);
-  return current && current !== objectId ? focusOf(place, current) : null;
+  const current = alertId && state.status === 'signed-in' ? await alertObjectOf(alertId) : null;
+  const objectIds =
+    current && current.objectId !== objectId ? [objectId, current.objectId] : [objectId];
+  const place = current?.position ?? centreOf(lastMapBox());
+  return (await focusNear(place, objectIds)) ?? (await focusInNetwork(objectIds));
 }

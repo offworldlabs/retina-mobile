@@ -190,20 +190,18 @@ export function PushProvider({ children }: { children: ReactNode }) {
       newestTap.current += 1;
       const tap = newestTap.current;
       if ('objectId' in target) {
-        // The map, on the object while the feed lists it, else with a note that it is gone.
-        const focus = await alertFocusOf(target.objectId, target.alertId, stateRef.current);
-        if (!mounted.current || tap !== newestTap.current) return;
-        if (focus) {
-          clearMapNote();
-          requestMapFocus(focus);
-        } else {
-          requestMapNote(OBJECT_GONE_NOTE);
-        }
+        // The map opens at once, clear of the last tap's note, and is told on which object, or that
+        // it is gone, when the lookup returns. It applies either one that comes after it mounted.
+        clearMapNote();
         try {
           router.navigate('/');
         } catch {
           // Not navigable right now; the notification has been handled either way.
         }
+        const focus = await alertFocusOf(target.objectId, target.alertId, stateRef.current);
+        if (!mounted.current || tap !== newestTap.current) return;
+        if (focus) requestMapFocus(focus);
+        else requestMapNote(OBJECT_GONE_NOTE);
         return;
       }
       const href = await nodeHref(target.nodeRef, stateRef.current);

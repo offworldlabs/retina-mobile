@@ -105,16 +105,54 @@ export async function sendLiveLocation(fix: LiveFix, client: ApiClient = api): P
   });
 }
 
+/** An alert's object as the server has it now. */
+export interface AlertObject {
+  /** The id the public feed lists the object under now, which can differ from the push's. */
+  objectId: string;
+  /**
+   * Where the object's own predicted path puts it around now (public data, not the account's
+   * place), or null when the path has no usable point.
+   */
+  position: Schemas['FixedLocation'] | null;
+}
+
+// A point of the predicted path with a usable place; its time is epoch seconds when it has one.
+function pathPointOf(entry: unknown): { place: Schemas['FixedLocation']; t: number | null } | null {
+  const place = pointOf(entry);
+  if (!isRecord(entry) || !place || Math.abs(place.lat) > 90 || Math.abs(place.lon) > 180) {
+    return null;
+  }
+  return { place, t: typeof entry.t === 'number' && Number.isFinite(entry.t) ? entry.t : null };
+}
+
+/** The path point nearest `nowS` in time, else the first usable one. */
+function positionAt(path: unknown, nowS: number): Schemas['FixedLocation'] | null {
+  if (!Array.isArray(path)) return null;
+  let nearest: Schemas['FixedLocation'] | null = null;
+  let gap = Infinity;
+  for (const entry of path) {
+    const point = pathPointOf(entry);
+    if (!point) continue;
+    const away = point.t === null ? Infinity : Math.abs(point.t - nowS);
+    if (!nearest || away < gap) {
+      nearest = point.place;
+      gap = away;
+    }
+  }
+  return nearest;
+}
+
 /**
- * The id the public feed lists an alert's object under now, which can differ from the one its push
- * named: the server re-keys an alert to the object's current id. A 404 (the alert expired, or
- * alerts were turned off) and any other refusal are thrown as they are.
+ * The object of one of the account's alerts: the id the public feed lists it under now, which can
+ * differ from the one its push named (the server re-keys an alert to the object's current id), and
+ * where its predicted path has it around now. A 404 (the alert expired, or alerts were turned off)
+ * and any other refusal are thrown as they are.
  */
-export async function fetchAlertObjectId(
+export async function fetchAlertObject(
   alertId: string,
   signal?: AbortSignal,
   client: ApiClient = api,
-): Promise<string> {
+): Promise<AlertObject> {
   const data: unknown = await client.get(PREDICTION_PATH, {
     params: { path: { alert_id: alertId } },
     signal,
@@ -122,7 +160,7 @@ export async function fetchAlertObjectId(
   if (!isRecord(data) || typeof data.object_id !== 'string' || data.object_id === '') {
     throw new InvalidResponseError(`GET ${PREDICTION_PATH}: expected { object_id }`);
   }
-  return data.object_id;
+  return { objectId: data.object_id, position: positionAt(data.path, Date.now() / 1000) };
 }
 
 export const alertSettingsQuery = (email: string) =>
