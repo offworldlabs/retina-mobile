@@ -14,8 +14,10 @@ import { AppState, Linking } from 'react-native';
 
 import { OWNER_QUERY_ROOT, queryClient } from '@/api';
 import { useAuth } from '@/auth';
+import { clearMapNote, requestMapFocus, requestMapNote } from '@/features/map/link';
 
 import {
+  alertTargetOf,
   CHECKING,
   easProjectId,
   ensureChannel,
@@ -24,13 +26,14 @@ import {
   permissionOf,
   samePermission,
   saveRefused,
+  type AlertTarget,
 } from './notifications';
 import { createTokenRegistrar, type TokenRegistrar } from './registration';
-import { nodeHref } from './routing';
+import { alertFocusOf, nodeHref, OBJECT_GONE_NOTE } from './routing';
 import type { Push, PushPermission } from './types';
 
-// Shown in the foreground too: a node going offline is news while the app is open. Android shows
-// no heads-up banner for a notification that plays no sound.
+// Shown in the foreground too: a node going offline or an anomalous object nearby is news while
+// the app is open. Android shows no heads-up banner for a notification that plays no sound.
 try {
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
@@ -46,6 +49,9 @@ try {
 }
 
 const ignore = () => undefined;
+
+/** What a tap leads to: a node's page, or the map on an anomalous object. */
+type Target = { nodeRef: string } | AlertTarget;
 
 function openSettings() {
   try {
@@ -74,7 +80,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
   const registrar = useRef<TokenRegistrar | null>(null);
   const mounted = useRef(false);
   const stateRef = useRef(state);
-  const taps = useRef({ seen: new Set<string>(), waiting: [] as string[], coldStartRead: false });
+  const taps = useRef({ seen: new Set<string>(), waiting: [] as Target[], coldStartRead: false });
   // The owner said no to the prompt on this device, on Android in an earlier run too (see
   // knowRefusal); cleared by a yes.
   const refused = useRef(false);
@@ -178,8 +184,25 @@ export function PushProvider({ children }: { children: ReactNode }) {
   }, [state]);
 
   const open = useCallback(
-    async (nodeRef: string) => {
-      const href = await nodeHref(nodeRef, stateRef.current);
+    async (target: Target) => {
+      if ('objectId' in target) {
+        // The map, on the object while the feed lists it, else with a note that it is gone.
+        const focus = await alertFocusOf(target.objectId);
+        if (!mounted.current) return;
+        if (focus) {
+          clearMapNote();
+          requestMapFocus(focus);
+        } else {
+          requestMapNote(OBJECT_GONE_NOTE);
+        }
+        try {
+          router.navigate('/');
+        } catch {
+          // Not navigable right now; the notification has been handled either way.
+        }
+        return;
+      }
+      const href = await nodeHref(target.nodeRef, stateRef.current);
       if (!mounted.current) return;
       try {
         router.push(href);
@@ -194,8 +217,11 @@ export function PushProvider({ children }: { children: ReactNode }) {
     (response: Notifications.NotificationResponse) => {
       const { notification, actionIdentifier } = response;
       const nodeRef = nodeRefOf(notification);
+      const target: Target | null = nodeRef
+        ? { nodeRef }
+        : alertTargetOf(notification.request.content.data);
       const id = notification.request.identifier;
-      if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || !nodeRef) return;
+      if (actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER || !target) return;
       // The tap that started the app can come both as the last response and to the listener.
       if (taps.current.seen.has(id)) return;
       taps.current.seen.add(id);
@@ -205,8 +231,8 @@ export function PushProvider({ children }: { children: ReactNode }) {
       } catch {
         // Nothing kept to clear.
       }
-      if (stateRef.current.status === 'loading') taps.current.waiting.push(nodeRef);
-      else void open(nodeRef);
+      if (stateRef.current.status === 'loading') taps.current.waiting.push(target);
+      else void open(target);
     },
     [open],
   );
@@ -216,7 +242,8 @@ export function PushProvider({ children }: { children: ReactNode }) {
     return () => subscription.remove();
   }, [accept]);
 
-  // Taps wait for the session: which page a node ref leads to depends on the account.
+  // Taps wait for the session: which page a node ref leads to depends on the account. A tap on an
+  // alert waits with them, so the tap that started the app is read once, whatever it was.
   useEffect(() => {
     stateRef.current = state;
     if (state.status === 'loading') return;
@@ -231,7 +258,7 @@ export function PushProvider({ children }: { children: ReactNode }) {
       }
       if (last) accept(last);
     }
-    pending.waiting.splice(0).forEach((nodeRef) => void open(nodeRef));
+    pending.waiting.splice(0).forEach((target) => void open(target));
   }, [state, accept, open]);
 
   const push = useMemo<Push>(

@@ -8,6 +8,7 @@ import { createRoot } from 'test-renderer';
 import { queryClient } from '@/api';
 import { AuthProvider, useAuth, type Auth } from '@/auth';
 import { clearSession, saveSession } from '@/auth/tokenStore';
+import { clearMapNote, finishMapFocus, pendingMapFocus, pendingMapNote } from '@/features/map/link';
 
 import { PushProvider, usePush, type Push } from '..';
 
@@ -41,7 +42,7 @@ jest.mock('expo-notifications', () => ({
   addPushTokenListener: jest.fn(),
 }));
 
-const mockRouter = { push: jest.fn() };
+const mockRouter = { push: jest.fn(), navigate: jest.fn() };
 jest.mock('expo-router', () => ({ usePathname: () => '/', useRouter: () => mockRouter }));
 
 const mockKeychain = new Map<string, string>();
@@ -85,6 +86,8 @@ interface Sent {
 }
 let sent: Sent[] = [];
 let nodes: unknown[] = [];
+// The whole-network feed's aircraft; null for a feed that refuses the caller.
+let aircraft: unknown[] | null = [];
 
 /** The server: records every request and answers the routes the app calls here. */
 function serve() {
@@ -98,12 +101,16 @@ function serve() {
       auth: request.headers.get('Authorization'),
       body: text ? JSON.parse(text) : null,
     });
+    if (path === '/api/v1/aircraft' && aircraft === null)
+      return new Response(null, { status: 401 });
     const body =
       path === '/api/auth/me'
         ? { id: 'u-1', email: session.email, name: null }
         : path === '/api/auth/me/nodes'
           ? nodes
-          : null;
+          : path === '/api/v1/aircraft'
+            ? { aircraft }
+            : null;
     return body === null
       ? new Response(null, { status: 204 })
       : new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
@@ -123,6 +130,19 @@ function tap(identifier: string, nodeRef: string) {
     notification: {
       date: 0,
       request: { identifier, content: { data: { type: 'node_offline', node_ref: nodeRef } } },
+    },
+  } as never;
+}
+
+function alertTap(identifier: string, objectId: string) {
+  return {
+    actionIdentifier: 'expo.modules.notifications.actions.DEFAULT',
+    notification: {
+      date: 0,
+      request: {
+        identifier,
+        content: { data: { type: 'anomaly_alert', alert_id: 'al-1', object_id: objectId } },
+      },
     },
   } as never;
 }
@@ -167,6 +187,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   sent = [];
   nodes = [roof];
+  aircraft = [];
   [listeners.response, listeners.token, appState].forEach((set) => set.clear());
   os.addNotificationResponseReceivedListener.mockImplementation(listenOn(listeners.response));
   os.addPushTokenListener.mockImplementation(listenOn(listeners.token));
@@ -182,6 +203,9 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = null;
+  clearMapNote();
+  const waiting = pendingMapFocus();
+  if (waiting) finishMapFocus(waiting.seq);
   jest.restoreAllMocks();
   queryClient.clear();
   await clearSession();
@@ -220,6 +244,10 @@ test('on Android a permission never asked for reads as not decided until the own
   os.requestPermissionsAsync.mockResolvedValue(permission('denied'));
   await start(false);
   expect(view.push.permission).toEqual({ status: 'undetermined' });
+  expect(os.setNotificationChannelAsync.mock.calls).toEqual([
+    ['node-status', { name: 'Node status', importance: 6 }],
+    ['anomaly-alerts', { name: 'Anomaly alerts', importance: 6 }],
+  ]);
 
   let answer: unknown;
   await act(async () => {
@@ -345,5 +373,53 @@ test('the tap that started the app opens once the session is known, once, and is
   expect(mockRouter.push.mock.calls).toEqual([
     [{ pathname: '/nodes/[id]', params: { id: 'node-7' } }],
   ]);
+  expect(os.clearLastNotificationResponse).toHaveBeenCalled();
+});
+
+test('a tap on an alert opens the map on the object by any hex it is known by, else with a note', async () => {
+  aircraft = [
+    { hex: 'abc123', lat: 10.25, lon: 20.5, flight: 'TST42 ' },
+    { hex: 'mn0123456789', lat: 11.5, lon: 21.5, adsb_hex: 'def456' },
+  ];
+  await start(true);
+  const tapOn = async (id: string, objectId: string) => {
+    mockRouter.navigate.mockClear();
+    await act(async () => emit(listeners.response, alertTap(id, objectId)));
+    await settle(() => mockRouter.navigate.mock.calls.length === 1);
+    expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
+  };
+
+  await tapOn('a-1', 'ffffff');
+  expect(pendingMapNote()).toMatchObject({ text: 'That object is no longer in view.' });
+  expect(pendingMapFocus()).toBeNull();
+
+  await tapOn('a-2', 'abc123');
+  expect(pendingMapFocus()).toMatchObject({
+    hex: 'abc123',
+    lat: 10.25,
+    lon: 20.5,
+    callsign: 'TST42',
+  });
+  expect(pendingMapNote()).toBeNull();
+
+  await tapOn('a-3', 'def456');
+  expect(pendingMapFocus()).toMatchObject({ hex: 'mn0123456789', callsign: null });
+  expect(mockRouter.push).not.toHaveBeenCalled();
+
+  // An object id past 64 characters is not taken from a push at all.
+  mockRouter.navigate.mockClear();
+  await act(async () => emit(listeners.response, alertTap('a-4', 'f'.repeat(65))));
+  await settle();
+  expect(mockRouter.navigate).not.toHaveBeenCalled();
+});
+
+test('the alert tap that started a signed-out app opens the map with a note when the feed refuses', async () => {
+  aircraft = null;
+  os.getLastNotificationResponse.mockReturnValue(alertTap('cold-2', 'abc123'));
+  await start(false);
+  await settle(() => mockRouter.navigate.mock.calls.length === 1);
+  expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
+  expect(pendingMapFocus()).toBeNull();
+  expect(pendingMapNote()).toMatchObject({ text: 'That object is no longer in view.' });
   expect(os.clearLastNotificationResponse).toHaveBeenCalled();
 });
