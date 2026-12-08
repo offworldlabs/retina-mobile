@@ -139,12 +139,15 @@ function unanswered(error: unknown): boolean {
   );
 }
 
-/** One pass over the lookups: the focus, and whether a request of it got no answer. */
+/**
+ * One pass over the lookups: the focus, the alert if its prediction was read, and whether a
+ * request of it got no answer.
+ */
 async function lookUp(
   objectId: string,
   alertId: string | undefined,
   state: AuthState,
-): Promise<{ focus: MapFocusRequest | null; unreached: boolean }> {
+): Promise<{ focus: MapFocusRequest | null; readAlert: string | undefined; unreached: boolean }> {
   let unreached = false;
   const ask = async <T>(read: () => Promise<T>): Promise<T | null> => {
     try {
@@ -168,8 +171,21 @@ async function lookUp(
   const focus =
     near ?? (await ask(async () => focusIn(await fetchNetworkAircraft(WHOLE_NETWORK), objectIds)));
   // Only an alert whose prediction was read has a path to look along in the sky.
-  return { focus: focus && alertId && current ? { ...focus, alertId } : focus, unreached };
+  const readAlert = current && alertId ? alertId : undefined;
+  return {
+    focus: focus && readAlert ? { ...focus, alertId: readAlert } : focus,
+    readAlert,
+    unreached,
+  };
 }
+
+/**
+ * What a tap's lookup came to: the object's place, or that it is gone from the feeds. A gone
+ * object carries the alert's id when the alert's prediction was read, and none when it could not
+ * be.
+ */
+export type AlertLookup =
+  { kind: 'found'; focus: MapFocusRequest } | { kind: 'gone'; alertId?: string };
 
 /**
  * Where the map is to look for the object a push is about, as a search result is opened on it. A
@@ -177,21 +193,25 @@ async function lookUp(
  * public view feed is read around that place; without an answer it is read around the middle of
  * the map's last view. The account's own place is never used: it would be in the URL. The push's id
  * and the alert's current one are both looked for, under any hex the map knows the object by. The
- * whole-network feed, which only accounts with data API access may read, comes after. Null when
+ * whole-network feed, which only accounts with data API access may read, comes after. Gone when
  * none lists the object or they cannot be read; never rejects.
  *
  * A tap that finds nothing while a request got no answer (the network is not ready right after the
- * app returns from the background) waits a moment and looks once more; that second pass is final.
- * When every request was answered the null is immediate.
+ * app returns from the background) waits a moment and looks once more; that second pass is final,
+ * and its read of the alert's prediction alone decides whether a gone object carries the alert.
+ * When every request was answered the answer is immediate.
  */
 export async function alertFocusOf(
   objectId: string,
   alertId: string | undefined,
   state: AuthState,
-): Promise<MapFocusRequest | null> {
+): Promise<AlertLookup> {
   await whenOnline(ONLINE_WAIT_MS);
-  const first = await lookUp(objectId, alertId, state);
-  if (first.focus || !first.unreached) return first.focus;
-  await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
-  return (await lookUp(objectId, alertId, state)).focus;
+  let pass = await lookUp(objectId, alertId, state);
+  if (!pass.focus && pass.unreached) {
+    await new Promise((resolve) => setTimeout(resolve, RETRY_AFTER_MS));
+    pass = await lookUp(objectId, alertId, state);
+  }
+  if (pass.focus) return { kind: 'found', focus: pass.focus };
+  return { kind: 'gone', ...(pass.readAlert === undefined ? {} : { alertId: pass.readAlert }) };
 }

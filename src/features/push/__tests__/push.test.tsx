@@ -561,7 +561,21 @@ test('an alert tap whose alert is gone opens the map with the note', async () =>
   expect(predictionPaths()).toEqual([`${PREDICTIONS}al-1`]);
   expect(pendingMapFocus()).toBeNull();
   expect(pendingMapNote()).toMatchObject({ text: 'That object is no longer in view.' });
+  // The prediction could not be read, so the note has no sky view to offer.
+  expect(pendingMapNote()).not.toHaveProperty('alertId');
   expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
+});
+
+test('an alert tap whose object has left the feed but whose prediction was read opens the map with the note and the alert', async () => {
+  predictions = { 'al-1': 'abc123' };
+  await start(true);
+  await act(async () => emit(listeners.response, alertTap('a-14', 'abc123')));
+  await settle(() => pendingMapNote() !== null);
+  expect(pendingMapFocus()).toBeNull();
+  expect(pendingMapNote()).toMatchObject({
+    text: 'That object is no longer in view.',
+    alertId: 'al-1',
+  });
 });
 
 test('a slow lookup for an older alert tap does not replace what a newer tap opened', async () => {

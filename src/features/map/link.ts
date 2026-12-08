@@ -127,15 +127,23 @@ export function finishMapFocus(seq: number): void {
 }
 
 /** A line for the map to show for a while, numbered so one asked again shows afresh. */
-export type PendingMapNote = { text: string; seq: number };
+export type PendingMapNote = {
+  text: string;
+  seq: number;
+  /** The alert whose prediction was read: the note then offers the sky view for it. */
+  alertId?: string;
+};
 
 const note = createStore<PendingMapNote | null>(null);
 let lastNoteSeq = 0;
 
-/** Asks the map to show `text` for a short while; the newest note replaces any showing. */
-export function requestMapNote(text: string): void {
+/**
+ * Asks the map to show `text` for a short while; the newest note replaces any showing. With an
+ * `alertId` the note offers the sky view for that alert.
+ */
+export function requestMapNote(text: string, alertId?: string): void {
   lastNoteSeq += 1;
-  note.set({ text, seq: lastNoteSeq });
+  note.set({ text, ...(alertId === undefined ? {} : { alertId }), seq: lastNoteSeq });
 }
 
 /** The note the map has not finished showing, if any. */

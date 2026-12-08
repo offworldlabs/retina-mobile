@@ -45,6 +45,7 @@ import {
   clearMapNote,
   finishMapFocus,
   INITIAL_VIEW,
+  pendingMapNote,
   setLastMapBox,
   useMapFocus,
   useMapNote,
@@ -83,6 +84,9 @@ const FOCUS_FLIGHT_MS = 1000;
 const FINDING_TIMEOUT_MS = 10_000;
 // How long a note another screen asked for stays over the map.
 const NOTE_SHOWN_MS = 8000;
+// A note with an action stays longer: the line is read, then the button reached and pressed, which
+// takes a screen reader's user several swipes, and nothing takes the note off the map but its time.
+const NOTE_WITH_ACTION_SHOWN_MS = 20_000;
 
 const CONTROL_SIZE = 44;
 
@@ -574,6 +578,8 @@ export function LiveMap() {
   useEffect(() => {
     if (focusApplied === null) return;
     finishMapFocus(focusApplied.seq);
+    // A note offering the sky view for an alert is about an object the map no longer looks for.
+    if (pendingMapNote()?.alertId !== undefined) clearMapNote();
     cameraRef.current?.flyTo({
       center: [focusApplied.lon, focusApplied.lat],
       zoom: Math.max(zoomRef.current, FOCUS_ZOOM),
@@ -591,11 +597,20 @@ export function LiveMap() {
 
   // A note, as the wait above, runs only on screen, afresh each time the map comes back.
   const note = useMapNote();
+  const withAction = note?.alertId !== undefined;
   useEffect(() => {
     if (note === null || !focused || !foreground) return;
-    const timer = setTimeout(clearMapNote, NOTE_SHOWN_MS);
+    const timer = setTimeout(clearMapNote, withAction ? NOTE_WITH_ACTION_SHOWN_MS : NOTE_SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [note, focused, foreground]);
+  }, [note, withAction, focused, foreground]);
+
+  // An open card covers the bottom of the map, where the note sits: a note with an action closes it
+  // as it first appears, so the button can be reached. A plain note is left under it as before.
+  const [actionNoteSeen, setActionNoteSeen] = useState<number | null>(null);
+  if (note?.alertId !== undefined && note.seq !== actionNoteSeen) {
+    setActionNoteSeen(note.seq);
+    closeCard();
+  }
 
   // History for an account with the data API, over a span it may ask for.
   const maxSpanS = access.kind === 'entitled' ? access.maxHistorySpanS : undefined;
@@ -735,7 +750,7 @@ export function LiveMap() {
             pointerEvents="box-none"
             style={{ flex: 1, justifyContent: 'flex-end', gap: spacing.md }}
           >
-            {note !== null && <MapNote text={note.text} />}
+            {note !== null && <MapNote text={note.text} alertId={note.alertId} />}
             {selection === null && <Attribution basemap={basemap} />}
           </View>
           <AircraftSheet

@@ -6,8 +6,15 @@ import { AircraftSheet } from '../AircraftSheet';
 import { basemapStyle } from '../basemap';
 import { feedBoxOf, parseFrame, toFeatureCollection } from '../feed';
 import { createAircraftIdentity } from '../identity';
-import { finishMapFocus, pendingMapFocus, requestMapFocus } from '../link';
+import {
+  finishMapFocus,
+  pendingMapFocus,
+  pendingMapNote,
+  requestMapFocus,
+  requestMapNote,
+} from '../link';
 import { createLiveFeed, type LiveFeedState } from '../liveFeed';
+import { MapNote } from '../MapNote';
 import { motionPlan, startGlide, stepGlide, takeFix, type MotionPlan } from '../motion';
 import { nearestFeature } from '../pick';
 import { SkyButton } from '../SkyButton';
@@ -560,6 +567,22 @@ describe('the entries to the sky view', () => {
     await act(async () => jest.advanceTimersByTime(60_000));
     await press('Open sky view');
     expect(mockRouter.push).toHaveBeenCalledTimes(3);
+  });
+
+  test('a note about an alert opens the sky view for it once and goes away, while a plain note has none', async () => {
+    await show(createElement(MapNote, { text: 'That object is no longer in view.' }));
+    expect(labelled('Look in the sky')).toBeUndefined();
+
+    requestMapNote('That object is no longer in view.', 'al-1');
+    await show(
+      createElement(MapNote, { text: 'That object is no longer in view.', alertId: 'al-1' }),
+    );
+    await press('Look in the sky');
+    await press('Look in the sky');
+    expect(mockRouter.push.mock.calls).toEqual([
+      [{ pathname: '/sky', params: { alertId: 'al-1' } }],
+    ]);
+    expect(pendingMapNote()).toBeNull();
   });
 
   test('a card opened any other way has no sky view', async () => {
