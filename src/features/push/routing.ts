@@ -167,7 +167,8 @@ async function lookUp(
   });
   const focus =
     near ?? (await ask(async () => focusIn(await fetchNetworkAircraft(WHOLE_NETWORK), objectIds)));
-  return { focus, unreached };
+  // Only an alert whose prediction was read has a path to look along in the sky.
+  return { focus: focus && alertId && current ? { ...focus, alertId } : focus, unreached };
 }
 
 /**

@@ -82,7 +82,14 @@ export function useLastMapBox(): FeedBox {
   return useSyncExternalStore(lastBox.subscribe, lastBox.get);
 }
 
-export type MapFocusRequest = { hex: string; lat: number; lon: number; callsign: string | null };
+export type MapFocusRequest = {
+  hex: string;
+  lat: number;
+  lon: number;
+  callsign: string | null;
+  /** The alert whose prediction was read, which the card's sky action opens. */
+  alertId?: string;
+};
 
 /** A focus request waiting for the map, numbered so each is applied once. */
 export type PendingMapFocus = MapFocusRequest & { seq: number };
@@ -93,8 +100,15 @@ let lastSeq = 0;
 /** Asks the map to fly to an aircraft and open its card; the newest request wins. */
 export function requestMapFocus(request: MapFocusRequest): void {
   lastSeq += 1;
-  const { hex, lat, lon, callsign } = request;
-  focus.set({ hex, lat, lon, callsign, seq: lastSeq });
+  const { hex, lat, lon, callsign, alertId } = request;
+  focus.set({
+    hex,
+    lat,
+    lon,
+    callsign,
+    ...(alertId === undefined ? {} : { alertId }),
+    seq: lastSeq,
+  });
 }
 
 /** The request the map has not applied yet, if any. */

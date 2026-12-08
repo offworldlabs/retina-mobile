@@ -55,6 +55,7 @@ import { MapNote } from './MapNote';
 import { NodeSheet } from './NodeSheet';
 import { nodesAtSite, useMapNodes } from './nodes';
 import { nearestFeature } from './pick';
+import { SkyButton } from './SkyButton';
 import { useAppActive, useLiveAircraft } from './useLiveAircraft';
 import { useSmoothedAircraft } from './useSmoothedAircraft';
 import { DEFAULT_HISTORY_WINDOW_S, historyWindows, useTrackHistory } from './useTrackHistory';
@@ -529,12 +530,16 @@ export function LiveMap() {
   if (finding !== null && (selectedId === null || selectedAircraft !== undefined)) {
     setFinding(null);
   }
+  // The alert a focus request came from, while the card is still on the aircraft it opened on: a
+  // rename keeps it, any other pick or closing the card drops it.
+  const [skyAlertId, setSkyAlertId] = useState<string | null>(null);
   const selectAircraft = useCallback((event: SourcePressEvent) => {
     event.stopPropagation();
     const id = nearestPressed(event, 'id');
     if (id === null) return;
     setSelection({ kind: 'aircraft', id });
     setFinding(null);
+    setSkyAlertId(null);
   }, []);
   const selectNode = (event: SourcePressEvent) => {
     event.stopPropagation();
@@ -542,10 +547,12 @@ export function LiveMap() {
     if (ref === null) return;
     setSelection({ kind: 'node', ref });
     setFinding(null);
+    setSkyAlertId(null);
   };
   const closeCard = () => {
     setSelection(null);
     setFinding(null);
+    setSkyAlertId(null);
   };
 
   // Applied once each, by number, and only on screen: with the map focused, loaded and in the
@@ -562,6 +569,7 @@ export function LiveMap() {
     setFocusApplied(focusRequest);
     setSelection({ kind: 'aircraft', id: focusRequest.hex });
     setFinding({ hex: focusRequest.hex, callsign: focusRequest.callsign });
+    setSkyAlertId(focusRequest.alertId ?? null);
   }
   useEffect(() => {
     if (focusApplied === null) return;
@@ -713,7 +721,11 @@ export function LiveMap() {
             pointerEvents="box-none"
             style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}
           >
-            <View pointerEvents="none" style={{ width: CONTROL_SIZE }} />
+            {focused ? (
+              <SkyButton />
+            ) : (
+              <View pointerEvents="none" style={{ width: CONTROL_SIZE }} />
+            )}
             <View pointerEvents="box-none" style={{ flex: 1, alignItems: 'center' }}>
               <StatusChip state={chipState(feed, offline)} />
             </View>
@@ -732,6 +744,7 @@ export function LiveMap() {
             nodesByRef={nodes.byRef}
             onClose={closeCard}
             finding={finding}
+            alertId={skyAlertId}
             history={historyControls}
             footer={cardFooter}
           />

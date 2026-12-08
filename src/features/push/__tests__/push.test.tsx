@@ -452,6 +452,8 @@ test('a tap on an alert opens the map on the object by any hex it is known by, e
     lon: 20.5,
     callsign: 'TST42',
   });
+  // The alert's prediction could not be read here, so the card has no sky view to offer.
+  expect(pendingMapFocus()).not.toHaveProperty('alertId');
   expect(pendingMapNote()).toBeNull();
 
   await tapOn('a-3', 'def456');
@@ -541,7 +543,12 @@ test('an alert tap follows the alert to the object it was re-keyed to after the 
   await start(true);
   await act(async () => emit(listeners.response, alertTap('a-7', 'abc123')));
   await settle(() => mockRouter.navigate.mock.calls.length === 1);
-  expect(pendingMapFocus()).toMatchObject({ hex: 'mn0123456789', lat: 11.5, lon: 21.5 });
+  expect(pendingMapFocus()).toMatchObject({
+    hex: 'mn0123456789',
+    lat: 11.5,
+    lon: 21.5,
+    alertId: 'al-1',
+  });
   expect(pendingMapNote()).toBeNull();
   expect(mockRouter.navigate.mock.calls).toEqual([['/']]);
   expect(predictionPaths()).toEqual([`${PREDICTIONS}al-1`]);

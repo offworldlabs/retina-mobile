@@ -1,4 +1,8 @@
 /// <reference types="jest" />
+import { act, createElement, type ReactElement } from 'react';
+import { createRoot } from 'test-renderer';
+
+import { AircraftSheet } from '../AircraftSheet';
 import { basemapStyle } from '../basemap';
 import { feedBoxOf, parseFrame, toFeatureCollection } from '../feed';
 import { createAircraftIdentity } from '../identity';
@@ -6,6 +10,19 @@ import { finishMapFocus, pendingMapFocus, requestMapFocus } from '../link';
 import { createLiveFeed, type LiveFeedState } from '../liveFeed';
 import { motionPlan, startGlide, stepGlide, takeFix, type MotionPlan } from '../motion';
 import { nearestFeature } from '../pick';
+import { SkyButton } from '../SkyButton';
+
+const mockRouter = { push: jest.fn() };
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useRouter: () => mockRouter,
+}));
+
+const mockAuth = { status: 'signed-in' };
+jest.mock('@/auth', () => ({
+  ...jest.requireActual('@/auth'),
+  useAuth: () => ({ state: mockAuth }),
+}));
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
 jest.mock('expo-constants', () => ({
@@ -440,4 +457,56 @@ test('puts the CARTO key on CARTO tiles only', () => {
     'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
     'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
   ]);
+});
+
+describe('the entries to the sky view', () => {
+  let root: ReturnType<typeof createRoot>;
+  const show = (element: ReactElement) => act(async () => root.render(element));
+  const labelled = (label: string) =>
+    root.container.queryAll((node) => node.props.accessibilityLabel === label)[0];
+  const press = (label: string) =>
+    act(async () => labelled(label)?.props.onClick({ nativeEvent: {} }));
+  const sheet = (props: object) =>
+    createElement(AircraftSheet, {
+      id: 'abc123',
+      aircraft: undefined,
+      nodesByRef: new Map(),
+      onClose: () => {},
+      ...props,
+    });
+  const plane = { hex: 'abc123', lat: 10.5, lon: 20.25, flight: 'TST12' };
+
+  beforeEach(() => {
+    mockRouter.push.mockClear();
+    mockAuth.status = 'signed-in';
+    root = createRoot();
+  });
+  afterEach(() => act(async () => root.unmount()));
+
+  test('a card opened from an alert opens the sky view for it, with the aircraft shown or still sought', async () => {
+    await show(sheet({ aircraft: plane, alertId: 'al-1' }));
+    await press('Look in the sky');
+    await show(sheet({ finding: { hex: 'abc123', callsign: 'TST12' }, alertId: 'al-1' }));
+    await press('Look in the sky');
+    const opened = [{ pathname: '/sky', params: { alertId: 'al-1' } }];
+    expect(mockRouter.push.mock.calls).toEqual([opened, opened]);
+  });
+
+  test('a card opened any other way has no sky view', async () => {
+    await show(sheet({ aircraft: plane }));
+    expect(labelled('Aircraft details')).toBeDefined();
+    expect(labelled('Look in the sky')).toBeUndefined();
+  });
+
+  test('the sky button on the map opens the sky view for planes only', async () => {
+    await show(createElement(SkyButton));
+    await press('Open sky view');
+    expect(mockRouter.push.mock.calls).toEqual([['/sky']]);
+  });
+
+  test('the sky button is not offered to a signed-out visitor', async () => {
+    mockAuth.status = 'signed-out';
+    await show(createElement(SkyButton));
+    expect(labelled('Open sky view')).toBeUndefined();
+  });
 });
