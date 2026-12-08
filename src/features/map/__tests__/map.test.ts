@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { act, createElement, type ReactElement } from 'react';
+import { act, createElement, Fragment, type ReactElement } from 'react';
 import { createRoot } from 'test-renderer';
 
 import { AircraftSheet } from '../AircraftSheet';
@@ -13,9 +13,27 @@ import { nearestFeature } from '../pick';
 import { SkyButton } from '../SkyButton';
 
 const mockRouter = { push: jest.fn() };
+// The navigator's state, wrapped in the root route the way expo-router reports it, and the
+// listeners it tells when that changes.
+const mockNav = {
+  state: { routes: [{ name: '__root', state: { routes: [{ name: '(tabs)' }] } }] },
+  listeners: new Set<(event: { data: { state: object } }) => void>(),
+  isReady: () => true,
+  getRootState: () => mockNav.state,
+  addListener: (_event: 'state', listener: (event: { data: { state: object } }) => void) => {
+    mockNav.listeners.add(listener);
+    return () => void mockNav.listeners.delete(listener);
+  },
+  show(...names: string[]) {
+    const routes = names.map((name) => ({ name }));
+    mockNav.state = { routes: [{ name: '__root', state: { routes } }] };
+    mockNav.listeners.forEach((listener) => listener({ data: { state: mockNav.state } }));
+  },
+};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useRouter: () => mockRouter,
+  useNavigationContainerRef: () => mockNav,
 }));
 
 const mockAuth = { status: 'signed-in' };
@@ -475,21 +493,73 @@ describe('the entries to the sky view', () => {
       ...props,
     });
   const plane = { hex: 'abc123', lat: 10.5, lon: 20.25, flight: 'TST12' };
+  // The map's button and a card from an alert, which it shows together.
+  const entries = () =>
+    createElement(
+      Fragment,
+      null,
+      createElement(SkyButton),
+      sheet({ aircraft: plane, alertId: 'al-1' }),
+    );
 
   beforeEach(() => {
     mockRouter.push.mockClear();
     mockAuth.status = 'signed-in';
     root = createRoot();
   });
-  afterEach(() => act(async () => root.unmount()));
+  // The sky view comes up over the map and goes again.
+  const closeSky = () => {
+    mockNav.show('(tabs)', 'sky');
+    mockNav.show('(tabs)');
+  };
+  afterEach(async () => {
+    closeSky();
+    await act(async () => root.unmount());
+  });
 
   test('a card opened from an alert opens the sky view for it, with the aircraft shown or still sought', async () => {
     await show(sheet({ aircraft: plane, alertId: 'al-1' }));
     await press('Look in the sky');
+    closeSky();
     await show(sheet({ finding: { hex: 'abc123', callsign: 'TST12' }, alertId: 'al-1' }));
     await press('Look in the sky');
     const opened = [{ pathname: '/sky', params: { alertId: 'al-1' } }];
     expect(mockRouter.push.mock.calls).toEqual([opened, opened]);
+  });
+
+  test('pressing an entry again before the sky view is closed opens no second one', async () => {
+    await show(entries());
+    await press('Open sky view');
+    await press('Open sky view');
+    await press('Look in the sky');
+    expect(mockRouter.push.mock.calls).toEqual([['/sky']]);
+  });
+
+  test('an entry opens the sky view again once it has been closed, shown again or not', async () => {
+    await show(entries());
+    await press('Open sky view');
+    mockNav.show('(tabs)', 'sky');
+    // The map takes its button away while the sky view is up; the card stays.
+    await show(sheet({ aircraft: plane, alertId: 'al-1' }));
+    await press('Look in the sky');
+    mockNav.show('(tabs)');
+    await show(entries());
+    await press('Open sky view');
+    expect(mockRouter.push.mock.calls).toEqual([['/sky'], ['/sky']]);
+  });
+
+  test('a press that opens nothing does not hold back the next one', async () => {
+    jest.useFakeTimers();
+    mockRouter.push.mockImplementationOnce(() => {
+      throw new Error('no navigator');
+    });
+    await show(createElement(SkyButton));
+    await press('Open sky view');
+    await press('Open sky view');
+    await press('Open sky view');
+    await act(async () => jest.advanceTimersByTime(60_000));
+    await press('Open sky view');
+    expect(mockRouter.push).toHaveBeenCalledTimes(3);
   });
 
   test('a card opened any other way has no sky view', async () => {

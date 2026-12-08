@@ -1,4 +1,3 @@
-import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
@@ -7,6 +6,7 @@ import { useTheme } from '@/theme';
 
 import type { LiveAircraft } from './feed';
 import type { MapNode } from './nodes';
+import { useOpenSky } from './openSky';
 import type { TrackHistoryStatus } from './useTrackHistory';
 
 /** The history spans the card offers and the state of the one picked. */
@@ -223,7 +223,7 @@ export function AircraftSheet({
   footer,
 }: AircraftSheetProps) {
   const { colors, spacing, radius } = useTheme();
-  const router = useRouter();
+  const openSky = useOpenSky();
   if (id === null) return null;
   // Until the feed shows it, the card names the aircraft as it was asked for.
   const sought = aircraft ? null : finding;
@@ -304,11 +304,7 @@ export function AircraftSheet({
         )}
         {history && <HistoryRow history={history} />}
         {alertId ? (
-          <Button
-            variant="secondary"
-            label="Look in the sky"
-            onPress={() => router.push({ pathname: '/sky', params: { alertId } })}
-          />
+          <Button variant="secondary" label="Look in the sky" onPress={() => openSky(alertId)} />
         ) : null}
         {footer && (
           <View

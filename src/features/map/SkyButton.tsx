@@ -1,9 +1,10 @@
-import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { Pressable, View } from 'react-native';
 
 import { useAuth } from '@/auth';
 import { useTheme } from '@/theme';
+
+import { useOpenSky } from './openSky';
 
 // The same size as the map's other controls, which it cannot import from LiveMap.
 const CONTROL_SIZE = 44;
@@ -14,7 +15,7 @@ const CONTROL_SIZE = 44;
  */
 export function SkyButton() {
   const { colors } = useTheme();
-  const router = useRouter();
+  const openSky = useOpenSky();
   const { state } = useAuth();
   if (state.status !== 'signed-in') {
     return <View pointerEvents="none" style={{ width: CONTROL_SIZE }} />;
@@ -23,7 +24,7 @@ export function SkyButton() {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Open sky view"
-      onPress={() => router.push('/sky')}
+      onPress={() => openSky()}
       style={({ pressed }) => ({
         width: CONTROL_SIZE,
         height: CONTROL_SIZE,
