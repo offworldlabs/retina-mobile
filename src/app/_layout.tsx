@@ -53,6 +53,11 @@ export default function RootLayout() {
                 {/* The node charts read sideways drags, so only the edge swipe goes back. */}
                 <Stack.Screen name="nodes/[id]" options={{ fullScreenGestureEnabled: false }} />
                 <Stack.Screen name="notifications" />
+                {/* The sky view reads sideways drags, so only the edge swipe goes back. */}
+                <Stack.Screen
+                  name="sky"
+                  options={{ title: 'Sky view', fullScreenGestureEnabled: false }}
+                />
                 {/* Titled here, so the back button reads "Account", then "Anomaly alerts". */}
                 <Stack.Screen
                   name="account/alerts"

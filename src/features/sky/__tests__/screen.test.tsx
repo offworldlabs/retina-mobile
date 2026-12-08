@@ -1,0 +1,269 @@
+/// <reference types="jest" />
+import { useIsFocused } from 'expo-router';
+import { act, createElement } from 'react';
+import { AccessibilityInfo } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { createRoot } from 'test-renderer';
+
+import { useAppActive } from '@/features/map/useLiveAircraft';
+
+import { SkyScreen } from '../SkyScreen';
+import type { CameraPointing, PlaneMark } from '../types';
+import { useAlertTrack } from '../useAlertTrack';
+import { useCameraAccess } from '../useCameraAccess';
+import { useDeviceAttitude } from '../useDeviceAttitude';
+import { useObserver } from '../useObserver';
+import { useSkyAircraft } from '../useSkyAircraft';
+
+// The app config the native build embeds; jest-expo's stand-in carries no `extra`.
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: {
+    expoConfig: {
+      extra: {
+        appEnv: 'development',
+        apiBaseUrl: { ios: 'http://i.test', android: 'http://a.test' },
+      },
+    },
+  },
+}));
+jest.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
+  getItemAsync: async () => null,
+  setItemAsync: async () => undefined,
+  deleteItemAsync: async () => undefined,
+}));
+// Only the native camera view is replaced; the permission answers come from the mocked hook below.
+jest.mock('expo-camera', () => ({
+  PermissionStatus: { GRANTED: 'granted', DENIED: 'denied', UNDETERMINED: 'undetermined' },
+  Camera: { getCameraPermissionsAsync: jest.fn(), requestCameraPermissionsAsync: jest.fn() },
+  CameraView: (props: object) => jest.requireActual('react').createElement('CameraView', props),
+}));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+  useIsFocused: jest.fn(),
+}));
+jest.mock('@/features/map/useLiveAircraft', () => ({ useAppActive: jest.fn() }));
+// What the phone, the sensors and the server answer; the screen decides what to show with them.
+jest.mock('../useObserver', () => ({ useObserver: jest.fn() }));
+jest.mock('../useDeviceAttitude', () => ({ useDeviceAttitude: jest.fn() }));
+jest.mock('../useCameraAccess', () => ({ useCameraAccess: jest.fn() }));
+jest.mock('../useSkyAircraft', () => ({ useSkyAircraft: jest.fn() }));
+jest.mock('../useAlertTrack', () => ({ useAlertTrack: jest.fn() }));
+jest.mock('../objectTrack', () => ({
+  objectTrackOf: () => ({
+    now: { azimuth: 45, elevation: 30, rangeM: 8000 },
+    ahead: [{ azimuth: 50, elevation: 28 }],
+    closest: { t: 1_700_000_358, rangeM: 5000 },
+    secondsToClosest: 358,
+    passed: false,
+  }),
+}));
+
+const PLANE: PlaneMark = {
+  kind: 'plane',
+  id: 'abc123',
+  callsign: 'TST101',
+  altitudeM: 12300,
+  rangeM: 40000,
+  azimuth: 0,
+  elevation: 10,
+};
+const SENSORS = 'Use motion sensors';
+
+const mocks = {
+  focused: jest.mocked(useIsFocused),
+  foreground: jest.mocked(useAppActive),
+  observer: jest.mocked(useObserver),
+  attitude: jest.mocked(useDeviceAttitude),
+  camera: jest.mocked(useCameraAccess),
+  aircraft: jest.mocked(useSkyAircraft),
+  track: jest.mocked(useAlertTrack),
+};
+const READY = {
+  sensors: 'ready',
+  pointing: { azimuth: 0, elevation: 0, roll: 0 },
+  headingAccuracy: 'good',
+  trueNorth: true,
+} as const;
+
+let root: ReturnType<typeof createRoot>;
+const find = (match: (node: { type: string; props: Record<string, any> }) => boolean) =>
+  root.container.queryAll(match);
+const byId = (id: string) => find((node) => node.props.testID === id);
+const labelled = (label: string) => find((node) => node.props.accessibilityLabel === label);
+const texts = () => {
+  const out: string[] = [];
+  const walk = (node: unknown) => {
+    if (typeof node === 'string') out.push(node);
+    else for (const child of (node as { children: unknown[] }).children) walk(child);
+  };
+  walk(root.container);
+  return out;
+};
+const pointAt = (pointing: CameraPointing) =>
+  mocks.attitude.mockReturnValue({ ...READY, pointing });
+
+const initialMetrics = {
+  frame: { x: 0, y: 0, width: 400, height: 800 },
+  insets: { top: 0, left: 0, right: 0, bottom: 0 },
+};
+const show = (alertId: string | null = null) =>
+  act(async () =>
+    root.render(
+      createElement(SafeAreaProvider, { initialMetrics }, createElement(SkyScreen, { alertId })),
+    ),
+  );
+async function open(alertId: string | null = null) {
+  await show(alertId);
+  await act(async () =>
+    byId('sky-canvas')[0].props.onLayout({
+      nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } },
+    }),
+  );
+}
+
+beforeEach(() => {
+  mocks.focused.mockReturnValue(true);
+  mocks.foreground.mockReturnValue(true);
+  mocks.observer.mockReturnValue({
+    status: 'ready',
+    observer: { lat: 10.25, lon: 20.75 },
+    request: jest.fn(),
+  });
+  pointAt(READY.pointing);
+  mocks.camera.mockReturnValue({ state: 'granted', request: jest.fn() });
+  mocks.aircraft.mockReturnValue({ aircraft: [], status: 'ready', note: null, stale: false });
+  mocks.track.mockReturnValue({
+    status: 'ready',
+    note: null,
+    path: [{ t: 1_700_000_000, lat: 10.3, lon: 20.8, alt_m: 9000 }],
+    objectId: 'obj-1',
+  });
+  root = createRoot();
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  jest.clearAllMocks();
+});
+
+test('a plane in view is one button on its own point, with its label beside it', async () => {
+  mocks.aircraft.mockReturnValue({ aircraft: [PLANE], status: 'ready', note: null, stale: false });
+  await open();
+  const buttons = labelled('TST101, 12300 m, 40 km, north');
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0].props.accessibilityRole).toBe('button');
+  expect(buttons[0].props.style).toMatchObject({ left: 178, width: 44, height: 44 });
+  expect(buttons[0].props.style.top).toBeCloseTo(267.29, 2);
+  expect(texts()).toContain('TST101');
+  expect(texts()).toContain('Facing N 0 degrees, up 0 degrees');
+});
+
+test('the alerted object shows an arrow while it is out of view and a button once it is in view', async () => {
+  pointAt({ azimuth: 225, elevation: 0, roll: 0 });
+  await open('a1');
+  expect(byId('sky-arrow')[0].props.accessibilityLabel).toBe('Turn right and up');
+  expect(byId('sky-object')).toHaveLength(0);
+
+  pointAt({ azimuth: 45, elevation: 30, roll: 0 });
+  await show('a1');
+  const object = byId('sky-object');
+  expect(object).toHaveLength(1);
+  expect(object[0].props.accessibilityRole).toBe('button');
+  expect(object[0].props.accessibilityLabel).toBe(
+    'Alerted object, closest approach in 5 min 58 s, north east',
+  );
+  expect(byId('sky-arrow')).toHaveLength(0);
+});
+
+test('leaving the screen or backgrounding the app turns every hook off', async () => {
+  const lastActive = () =>
+    [mocks.observer, mocks.attitude, mocks.camera, mocks.aircraft, mocks.track].map(
+      (hook) => hook.mock.calls[hook.mock.calls.length - 1].slice(-1)[0],
+    );
+  await open('a1');
+  expect(lastActive()).toEqual([true, true, true, true, true]);
+
+  mocks.focused.mockReturnValue(false);
+  await show('a1');
+  expect(lastActive()).toEqual([false, false, false, false, false]);
+
+  mocks.focused.mockReturnValue(true);
+  await show('a1');
+  expect(lastActive()).toEqual([true, true, true, true, true]);
+
+  mocks.foreground.mockReturnValue(false);
+  await show('a1');
+  expect(lastActive()).toEqual([false, false, false, false, false]);
+});
+
+test('a camera that is not allowed shows a dark sky and a way to allow it, with the planes still there', async () => {
+  mocks.camera.mockReturnValue({ state: 'denied', request: jest.fn() });
+  mocks.aircraft.mockReturnValue({ aircraft: [PLANE], status: 'ready', note: null, stale: false });
+  await open();
+  expect(texts()).toContain('Camera is off. Showing a dark sky.');
+  expect(byId('sky-backdrop')).toHaveLength(1);
+  expect(labelled('Allow camera')[0].props.accessibilityRole).toBe('button');
+  expect(labelled('TST101, 12300 m, 40 km, north')).toHaveLength(1);
+});
+
+test('without motion sensors the switch is off-limits and dragging looks around instead', async () => {
+  await open();
+  expect(byId('sky-canvas')[0].props.onResponderMove).toBeUndefined();
+
+  mocks.attitude.mockReturnValue({
+    sensors: 'missing',
+    pointing: null,
+    headingAccuracy: 'unknown',
+    trueNorth: false,
+  });
+  await show();
+  expect(labelled(SENSORS).some((node) => node.props.disabled === true)).toBe(true);
+  expect(byId('sky-canvas')[0].props.onResponderMove).toEqual(expect.any(Function));
+});
+
+test('a plane is labelled with its callsign over its distance and altitude, or only its distance', async () => {
+  const aircraft = [PLANE, { ...PLANE, id: 'def456', callsign: null, altitudeM: null }];
+  mocks.aircraft.mockReturnValue({ aircraft, status: 'ready', note: null, stale: false });
+  await open();
+  expect(texts()).toEqual(expect.arrayContaining(['TST101', '40 km, 12300 m', 'DEF456', '40 km']));
+});
+
+test('planes ahead are drawn and counted when twelve nearer planes are behind the user', async () => {
+  const at = (n: number, azimuth: number): PlaneMark => ({
+    ...PLANE,
+    id: `p${n}`,
+    rangeM: 10_000 + n * 1000,
+    azimuth,
+  });
+  const aircraft = Array.from({ length: 20 }, (_, n) => at(n, n < 12 ? 180 : 0));
+  mocks.aircraft.mockReturnValue({ aircraft, status: 'ready', note: null, stale: false });
+  await open();
+  expect(find((node) => /^sky-plane-/.test(String(node.props.testID)))).toHaveLength(8);
+  expect(texts()).toContain('8 aircraft in view');
+});
+
+test('the alerted object is drawn after a plane that overlaps it, so it takes the tap', async () => {
+  const aircraft = [{ ...PLANE, azimuth: 45, elevation: 30 }];
+  mocks.aircraft.mockReturnValue({ aircraft, status: 'ready', note: null, stale: false });
+  pointAt({ azimuth: 45, elevation: 30, roll: 0 });
+  await open('a1');
+  const markers = find((node) => /^sky-(object|plane-)/.test(String(node.props.testID)));
+  expect(markers.map((node) => node.props.testID)).toEqual(['sky-plane-abc123', 'sky-object']);
+});
+
+test('with a screen reader on and the sensors off, look buttons turn the view 15 degrees at a time', async () => {
+  const listen = jest.spyOn(AccessibilityInfo, 'addEventListener');
+  await open();
+  expect(labelled('Look right')).toHaveLength(0);
+
+  const heard = listen.mock.calls.find(([name]) => name === 'screenReaderChanged');
+  await act(async () => heard?.[1](true));
+  expect(texts()).toContain('Facing N 0 degrees, up 20 degrees');
+  await act(async () => labelled('Look right')[0].props.onClick({ nativeEvent: {} }));
+  expect(texts()).toContain('Facing N 15 degrees, up 20 degrees');
+
+  await act(async () => labelled(SENSORS)[0].props.onChange({ nativeEvent: { value: true } }));
+  expect(labelled('Look right')).toHaveLength(0);
+});
