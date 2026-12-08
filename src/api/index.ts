@@ -124,10 +124,13 @@ export {
 export {
   alertSettingsQuery,
   fetchAlertObject,
+  fetchAlertPath,
   fetchAlertSettings,
   sendLiveLocation,
   updateAlertSettings,
   type AlertObject,
+  type AlertPath,
+  type AlertPathPoint,
   type AlertSettings,
   type AlertSettingsChange,
   type LiveFix,
@@ -147,3 +150,4 @@ export {
   type NetworkAircraftQuery,
   type SearchAircraft,
 } from './aircraft';
+export { fetchSkyAircraft, type SkyAircraft, type SkyAircraftAnswer } from './sky';
