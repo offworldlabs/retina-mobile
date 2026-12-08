@@ -69,6 +69,7 @@ const PLANE: PlaneMark = {
   rangeM: 40000,
   azimuth: 0,
   elevation: 10,
+  motion: null,
 };
 const SENSORS = 'Use motion sensors';
 

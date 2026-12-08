@@ -11,6 +11,14 @@ export interface SkyAircraft {
   range_m: number;
   azimuth_deg: number;
   elevation_deg: number;
+  /** Where the plane was `position_age_s` seconds before the answer; each is null when unknown. */
+  lat: number | null;
+  lon: number | null;
+  ground_speed_ms: number | null;
+  /** Compass bearing, degrees clockwise from true north. */
+  track_deg: number | null;
+  vertical_rate_ms: number | null;
+  position_age_s: number | null;
 }
 
 /** The aircraft around a position, nearest first; empty while the sky engine is unavailable. */
@@ -27,9 +35,12 @@ const SKY_PATH = '/api/auth/me/sky/aircraft';
 const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
+const numberOrNull = (value: unknown): number | null => (isFiniteNumber(value) ? value : null);
+
 function skyAircraftOf(entry: unknown): SkyAircraft | null {
   if (!isRecord(entry)) return null;
   const { hex, callsign, altitude_m, range_m, azimuth_deg, elevation_deg } = entry;
+  const { lat, lon, ground_speed_ms, track_deg, vertical_rate_ms, position_age_s } = entry;
   if (typeof hex !== 'string' || hex === '') return null;
   if (!isFiniteNumber(range_m) || !isFiniteNumber(azimuth_deg) || !isFiniteNumber(elevation_deg)) {
     return null;
@@ -37,10 +48,16 @@ function skyAircraftOf(entry: unknown): SkyAircraft | null {
   return {
     hex,
     callsign: typeof callsign === 'string' ? callsign : null,
-    altitude_m: isFiniteNumber(altitude_m) ? altitude_m : null,
+    altitude_m: numberOrNull(altitude_m),
     range_m,
     azimuth_deg,
     elevation_deg,
+    lat: numberOrNull(lat),
+    lon: numberOrNull(lon),
+    ground_speed_ms: numberOrNull(ground_speed_ms),
+    track_deg: numberOrNull(track_deg),
+    vertical_rate_ms: numberOrNull(vertical_rate_ms),
+    position_age_s: numberOrNull(position_age_s),
   };
 }
 

@@ -59,6 +59,34 @@ test('posts the position in the body only and drops a row without a finite eleva
   expect(await requests[0].json()).toEqual({ lat: 45.25, lon: 10.5 });
 });
 
+test("carries a plane's position, speed, track, climb and age, and null where a row has none", async () => {
+  const motion = {
+    lat: 45.5,
+    lon: 10.25,
+    ground_speed_ms: 230.5,
+    track_deg: 87.5,
+    vertical_rate_ms: -3.25,
+    position_age_s: 1.5,
+  };
+  const { client } = stubbedClient(() =>
+    json({
+      available: true,
+      stale: false,
+      age_s: 2,
+      range_km: 150,
+      aircraft: [
+        { ...plane, azimuth_deg: 90, elevation_deg: 30, ...motion },
+        { ...plane, hex: 'def456', azimuth_deg: 180, elevation_deg: 30, track_deg: 'north' },
+      ],
+    }),
+  );
+  const { aircraft } = await fetchSkyAircraft({ lat: 45.25, lon: 10.5 }, undefined, client);
+  expect(aircraft[0]).toMatchObject(motion);
+  expect(aircraft[1]).toMatchObject(
+    Object.fromEntries(Object.keys(motion).map((key) => [key, null])),
+  );
+});
+
 test('rejects a sky answer that is not the documented shape', async () => {
   const { client } = stubbedClient(() => json({ available: true, aircraft: [] }));
   await expect(

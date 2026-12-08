@@ -8,6 +8,7 @@ import type { Observer } from '../types';
 import { useAlertTrack, type AlertTrackState } from '../useAlertTrack';
 import { useObserver } from '../useObserver';
 import { useSkyAircraft, type SkyAircraftState } from '../useSkyAircraft';
+import { useSkyMarks, type SkyMarks } from '../useSkyMarks';
 
 jest.mock('expo-constants', () => ({
   __esModule: true,
@@ -35,6 +36,7 @@ const appListeners = new Set<(state: AppStateStatus) => void>();
 const stop = jest.fn();
 const view = {} as {
   sky: SkyAircraftState;
+  marks: SkyMarks;
   track: AlertTrackState;
   where: ReturnType<typeof useObserver>;
 };
@@ -62,6 +64,11 @@ const permission = (status: 'granted' | 'denied' | 'undetermined', canAskAgain =
 function Sky(props: { observer: Observer | null; active: boolean }) {
   const state = useSkyAircraft(props.observer, props.active);
   useEffect(() => void (view.sky = state));
+  return null;
+}
+function Marks(props: { observer: Observer | null; active: boolean }) {
+  const state = useSkyMarks(props.observer, props.active, null);
+  useEffect(() => void (view.marks = state));
   return null;
 }
 function Track(props: { alertId: string | null; active: boolean }) {
@@ -133,6 +140,7 @@ test('shows the planes in the server order, sends the place in the body, and ask
       rangeM: 12000,
       azimuth: 90,
       elevation: 30,
+      motion: null,
     },
     {
       kind: 'plane',
@@ -142,6 +150,7 @@ test('shows the planes in the server order, sends the place in the body, and ask
       rangeM: 12000,
       azimuth: 90,
       elevation: 30,
+      motion: null,
     },
   ]);
   expect(sent).toHaveLength(1);
@@ -154,6 +163,44 @@ test('shows the planes in the server order, sends the place in the body, and ask
   await pass(200);
   await settle();
   expect(sent).toHaveLength(2);
+});
+
+test('moves the planes along their tracks between refreshes without another request, and holds one with no speed or track', async () => {
+  // Over the equator: a plane 0.5 degrees east at 3000 m flying east at 250 m/s, and two with no speed or no track.
+  const flying = {
+    ...row('abc123', 'FLY1'),
+    lat: 0,
+    lon: 0.5,
+    altitude_m: 3000,
+    range_m: 55753.428205,
+    elevation_deg: 2.834451648,
+    ground_speed_ms: 250,
+    track_deg: 90,
+    position_age_s: 0,
+  };
+  const noSpeed = { ...row('def456', 'HELD'), lat: 0, lon: 0.4, track_deg: 90 };
+  serve(() =>
+    answer([flying, noSpeed, { ...noSpeed, hex: 'ghi789', ground_speed_ms: 250, track_deg: null }]),
+  );
+  await show(createElement(Marks, { observer: { lat: 0, lon: 0 }, active: true }));
+  await settle();
+  const plane = (id: string) => view.marks.planes.find((mark) => mark.id === id);
+  expect(plane('abc123')?.rangeM).toBeCloseTo(55753.4282, 3);
+  await pass(200);
+  expect(plane('abc123')?.elevation).toBeCloseTo(2.831464049, 6);
+  expect(plane('abc123')?.rangeM).toBeCloseTo(55803.3671, 3);
+  await pass(1_800);
+  expect(plane('abc123')?.elevation).toBeCloseTo(2.804796422, 6);
+  expect(plane('abc123')?.rangeM).toBeCloseTo(56252.8229, 3);
+  for (const id of ['def456', 'ghi789']) {
+    expect(plane(id)).toMatchObject({ azimuth: 90, elevation: 30, rangeM: 12000 });
+  }
+  expect(sent).toHaveLength(1);
+
+  await appState('background');
+  const held = view.marks.planes;
+  await pass(2_000);
+  expect(view.marks.planes).toBe(held);
 });
 
 test('sends nothing while inactive or in the background, and asks at once on return', async () => {

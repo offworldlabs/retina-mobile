@@ -62,6 +62,31 @@ export function lookAt(
 }
 
 /**
+ * Where `distanceM` metres from `from` along `bearingDeg` (clockwise from true north) ends up, on
+ * the great circle through them on a sphere of the ellipsoid's equatorial radius. Plenty for the
+ * few kilometres a plane covers between two position reports.
+ */
+export function destination(
+  from: { lat: number; lon: number },
+  bearingDeg: number,
+  distanceM: number,
+): { lat: number; lon: number } {
+  const angle = distanceM / WGS84_A;
+  const lat = from.lat * RADIANS;
+  const bearing = bearingDeg * RADIANS;
+  const sinToLat =
+    Math.sin(lat) * Math.cos(angle) + Math.cos(lat) * Math.sin(angle) * Math.cos(bearing);
+  const toLat = Math.asin(Math.min(1, Math.max(-1, sinToLat)));
+  const toLon =
+    from.lon * RADIANS +
+    Math.atan2(
+      Math.sin(bearing) * Math.sin(angle) * Math.cos(lat),
+      Math.cos(angle) - Math.sin(lat) * Math.sin(toLat),
+    );
+  return { lat: toLat * DEGREES, lon: toLon * DEGREES };
+}
+
+/**
  * The portrait screen's view: the lens field of view runs along the long edge, and one focal
  * length serves both axes.
  */

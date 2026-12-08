@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 
+import { useAppActive } from '@/features/map/useLiveAircraft';
+
 import { arrowHint, project, type ArrowHint } from './geometry';
 import { objectTrackOf } from './objectTrack';
+import { isMoving, movedPlane } from './planeMotion';
 import type { CameraPointing, ObjectMark, Observer, PathPoint, PlaneMark, Viewport } from './types';
 import { useAlertTrack } from './useAlertTrack';
 import { useSkyAircraft } from './useSkyAircraft';
@@ -9,6 +12,8 @@ import { useSkyAircraft } from './useSkyAircraft';
 export const MAX_PLANES = 12;
 
 const TICK_MS = 1_000;
+// Planes are carried on to the current time this often (5 Hz) between the answers; no request.
+const MOTION_TICK_MS = 200;
 
 export type SkyMarks = {
   planes: PlaneMark[];
@@ -18,7 +23,8 @@ export type SkyMarks = {
   objectNote: string | null;
 };
 
-const nowSeconds = () => Math.floor(Date.now() / 1000);
+const nowMillis = () => Date.now();
+const nowSeconds = () => Math.floor(nowMillis() / 1000);
 
 /**
  * The current second, renewed every second while `running`. Nothing ticks otherwise, and the first
@@ -39,6 +45,35 @@ function useNowSeconds(running: boolean): number {
   }, [running]);
 
   return current.nowS;
+}
+
+/**
+ * The current time in milliseconds, renewed every MOTION_TICK_MS while `active` with the app in
+ * the foreground and some plane of `planes` still moving, so nothing ticks, or renders, when
+ * nothing would change. It is read again at once for a new set of planes or after a pause, since
+ * the stored time is as old as the last tick.
+ */
+function useMotionClock(planes: PlaneMark[], active: boolean): number {
+  const foreground = useAppActive();
+  const live = active && foreground;
+  const [clock, setClock] = useState(() => ({ planes, live, nowMs: nowMillis() }));
+  let current = clock;
+  if (clock.planes !== planes || clock.live !== live) {
+    current = { planes, live, nowMs: nowMillis() };
+    setClock(current);
+  }
+  const running = live && planes.some((plane) => isMoving(plane, current.nowMs));
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(
+      () => setClock((previous) => ({ ...previous, nowMs: nowMillis() })),
+      MOTION_TICK_MS,
+    );
+    return () => clearInterval(timer);
+  }, [running]);
+
+  return current.nowMs;
 }
 
 type Tracked = { object: ObjectMark | null; closestRangeM: number | null };
@@ -72,8 +107,10 @@ function trackedOf(
 
 /**
  * What the sky view labels: every aircraft, nearest first, and, for an alert, the object with its
- * position now and its path ahead. The path is worked out again once a second, only while `active`
- * and an alert path is known; the result keeps its identity while nothing it is built from changes.
+ * position now and its path ahead. The planes are carried on along their tracks to the current
+ * time 5 times a second, only while `active` and one is still moving, and the path is worked out
+ * again once a second, only while `active` and an alert path is known; the result keeps its
+ * identity while nothing it is built from changes.
  */
 export function useSkyMarks(
   observer: Observer | null,
@@ -85,9 +122,14 @@ export function useSkyMarks(
   const path = alert.status === 'ready' ? alert.path : null;
   const nowS = useNowSeconds(active && path !== null);
 
+  const nowMs = useMotionClock(aircraft.aircraft, active);
+
   const planes = useMemo(
-    () => [...aircraft.aircraft].sort((a, b) => a.rangeM - b.rangeM),
-    [aircraft.aircraft],
+    () =>
+      aircraft.aircraft
+        .map((plane) => (observer ? movedPlane(plane, observer, nowMs) : plane))
+        .sort((a, b) => a.rangeM - b.rangeM),
+    [aircraft.aircraft, observer, nowMs],
   );
   const tracked = useMemo(
     () => trackedOf(path, observer, alertId, alert.objectId, nowS),

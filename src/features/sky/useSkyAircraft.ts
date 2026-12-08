@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { fetchSkyAircraft, HttpError, UnauthorizedError, type SkyAircraft } from '@/api';
 import { useAppActive } from '@/features/map/useLiveAircraft';
 
-import type { Observer, PlaneMark } from './types';
+import type { Observer, PlaneMark, PlaneMotion } from './types';
 
 export type SkyAircraftStatus = 'idle' | 'loading' | 'ready' | 'unavailable' | 'limited' | 'error';
 
@@ -30,7 +30,20 @@ const LIMITED_NOTE = 'Too many requests. Trying again shortly.';
 const FAILED_NOTE = 'Could not load aircraft.';
 const SIGNED_OUT_NOTE = 'Sign in to see aircraft.';
 
-function marksOf(rows: SkyAircraft[]): PlaneMark[] {
+function motionOf(row: SkyAircraft, arrivedAtMs: number): PlaneMotion | null {
+  const { lat, lon, ground_speed_ms: speedMs, track_deg: trackDeg } = row;
+  if (lat === null || lon === null || speedMs === null || trackDeg === null) return null;
+  return {
+    lat,
+    lon,
+    speedMs,
+    trackDeg,
+    verticalRateMs: row.vertical_rate_ms,
+    positionAtMs: arrivedAtMs - (row.position_age_s ?? 0) * 1000,
+  };
+}
+
+function marksOf(rows: SkyAircraft[], arrivedAtMs: number): PlaneMark[] {
   return rows.map((row) => ({
     kind: 'plane',
     id: row.hex,
@@ -39,6 +52,7 @@ function marksOf(rows: SkyAircraft[]): PlaneMark[] {
     rangeM: row.range_m,
     azimuth: row.azimuth_deg,
     elevation: row.elevation_deg,
+    motion: motionOf(row, arrivedAtMs),
   }));
 }
 
@@ -106,9 +120,10 @@ export function useSkyAircraft(observer: Observer | null, active: boolean): SkyA
         failures = 0;
         clearTimeout(expiry);
         if (reply.available) {
-          lastSuccessAt.current = Date.now();
+          const arrivedAtMs = Date.now();
+          lastSuccessAt.current = arrivedAtMs;
           setAnswer({
-            aircraft: marksOf(reply.aircraft),
+            aircraft: marksOf(reply.aircraft, arrivedAtMs),
             status: 'ready',
             note: null,
             stale: reply.stale,
