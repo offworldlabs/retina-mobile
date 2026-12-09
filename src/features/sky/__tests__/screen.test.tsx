@@ -1,10 +1,11 @@
 /// <reference types="jest" />
 import { useIsFocused } from 'expo-router';
 import { act, createElement } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 
+import RootLayout from '@/app/_layout';
 import { useAppActive } from '@/features/map/useLiveAircraft';
 
 import { SkyScreen } from '../SkyScreen';
@@ -39,11 +40,25 @@ jest.mock('expo-camera', () => ({
   Camera: { getCameraPermissionsAsync: jest.fn(), requestCameraPermissionsAsync: jest.fn() },
   CameraView: (props: object) => jest.requireActual('react').createElement('CameraView', props),
 }));
+// The options the root layout gives each screen.
+const mockOptions: Record<string, Record<string, unknown>> = {};
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
   useIsFocused: jest.fn(),
+  Stack: Object.assign(({ children }: { children: unknown }) => children, {
+    Screen: (props: { name: string; options?: Record<string, unknown> }) => {
+      mockOptions[props.name] = props.options ?? {};
+      return null;
+    },
+  }),
 }));
+// The root layout wraps a push provider, whose native listeners do not exist under jest.
+jest.mock(
+  '../../push/index.ts',
+  () => ({ PushProvider: ({ children }: { children: unknown }) => children }),
+  { virtual: true },
+);
 jest.mock('@/features/map/useLiveAircraft', () => ({ useAppActive: jest.fn() }));
 // What the phone, the sensors and the server answer; the screen decides what to show with them.
 jest.mock('../useObserver', () => ({ useObserver: jest.fn() }));
@@ -267,4 +282,14 @@ test('with a screen reader on and the sensors off, look buttons turn the view 15
 
   await act(async () => labelled(SENSORS)[0].props.onChange({ nativeEvent: { value: true } }));
   expect(labelled('Look right')).toHaveLength(0);
+});
+
+test('the sky view asks iOS for a light status bar, and leaves the Android one to its StatusBar', async () => {
+  const styleOn = async (os: 'ios' | 'android') => {
+    const platform = jest.replaceProperty(Platform, 'OS', os);
+    await act(async () => root.render(createElement(RootLayout)));
+    platform.restore();
+    return mockOptions.sky.statusBarStyle;
+  };
+  expect([await styleOn('ios'), await styleOn('android')]).toEqual(['light', undefined]);
 });

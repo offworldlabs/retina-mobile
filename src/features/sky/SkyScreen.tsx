@@ -22,6 +22,7 @@ import { MarkDetails } from './MarkDetails';
 import { markKey, PILL_BACKGROUND, PILL_TEXT } from './MarkView';
 import { SkyNotes } from './SkyNotes';
 import { SkyOverlay } from './SkyOverlay';
+import { StatusBarScrim } from './StatusBarScrim';
 import type { SkyMark } from './types';
 import { useCameraAccess } from './useCameraAccess';
 import { useDeviceAttitude } from './useDeviceAttitude';
@@ -273,8 +274,11 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
       style={{ flex: 1, backgroundColor: CANVAS_BASE }}
       {...(sensorsOn ? null : manual.handlers)}
     >
+      {/* Android takes the light status bar from here; iOS takes it from the root layout. */}
       <StatusBar style="light" />
       <CameraBackdrop active={active}>
+        {/* Under the marks, so a mark near the top edge is drawn over it. */}
+        <StatusBarScrim />
         {view ? (
           <SkyOverlay
             view={view}
