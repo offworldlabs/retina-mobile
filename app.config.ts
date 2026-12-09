@@ -100,12 +100,13 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       {
         locationWhenInUsePermission:
           'RETINA uses your location while the app is open, to alert you when an unusual object is near you or heading your way. It is deleted after 6 hours without an update, when alerts are turned off, when you sign out and when you delete your account.',
-        locationAlwaysAndWhenInUsePermission: false,
+        locationAlwaysAndWhenInUsePermission:
+          'RETINA uses your location in the background so it can alert you to anomalous objects near you while the app is not open.',
         locationAlwaysPermission: false,
         motionUsagePermission: false,
         locationFullAccuracyPermission: false,
-        isIosBackgroundLocationEnabled: false,
-        isAndroidBackgroundLocationEnabled: false,
+        isIosBackgroundLocationEnabled: true,
+        isAndroidBackgroundLocationEnabled: true,
         isAndroidForegroundServiceEnabled: false,
       },
     ],
