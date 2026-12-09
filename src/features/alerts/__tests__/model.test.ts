@@ -3,6 +3,7 @@ import type { AlertSettings } from '@/api/anomalyAlerts';
 
 import {
   alertsViewOf,
+  backgroundAskAndroid,
   parseRangeKm,
   placeText,
   summaryOf,
@@ -66,4 +67,16 @@ test('the distance limit takes a comma, rounds to 2 decimals and stays between 0
   }
   expect(parseRangeKm('20.5', 20)).toEqual({ ok: false, message: 'Enter 20 km or less.' });
   expect(parseRangeKm('8', 7.5)).toEqual({ ok: false, message: 'Enter 7.5 km or less.' });
+});
+
+test('the Android notice states the data, purpose and when it is sent, and the step follows the Android version', () => {
+  const lead =
+    'RETINA collects location data to alert you to anomalous objects near you, even when the ' +
+    'app is closed or not in use. Android allows only a few updates an hour, and on some phones ' +
+    'swiping the app away stops them until you open the app again.';
+  expect(backgroundAskAndroid(34)).toBe(
+    `${lead} Android will open its settings: choose 'Allow all the time'.`,
+  );
+  expect(backgroundAskAndroid(29)).toBe(`${lead} Android will ask: choose 'Allow all the time'.`);
+  expect(backgroundAskAndroid(28)).toBe(lead);
 });

@@ -1,5 +1,6 @@
 /// <reference types="jest" />
 import { act, createElement } from 'react';
+import { AccessibilityInfo, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 
@@ -53,6 +54,19 @@ jest.mock('../location', () => ({
   currentPlace: jest.fn(),
   openLocationSettings: jest.fn(),
 }));
+// The decisions of the app-closed switch are tested with it; here the screen shows what it says.
+const mockBackground = {
+  on: false,
+  busy: false,
+  available: true,
+  problem: null as 'refused' | 'withdrawn' | 'failed' | null,
+  turnOn: jest.fn(),
+  turnOff: jest.fn(),
+  openSettings: jest.fn(),
+};
+jest.mock('../background/useBackgroundAlerts', () => ({
+  useBackgroundAlerts: () => mockBackground,
+}));
 jest.mock('@/features/push', () => ({
   usePush: () => ({
     available: true,
@@ -64,6 +78,7 @@ jest.mock('@/features/push', () => ({
 
 const EMAIL = 'owner@example.com';
 const SWITCH = 'Alert me about anomalous objects';
+const CLOSED = 'Alert me when the app is closed';
 const OFF: AlertSettings = {
   enabled: false,
   mode: 'live',
@@ -128,8 +143,8 @@ const texts = () => {
 };
 const press = (label: string) =>
   act(async () => labelled(label)?.props.onClick({ nativeEvent: {} }));
-const flip = (value: boolean) =>
-  act(async () => labelled(SWITCH).props.onChange({ nativeEvent: { value } }));
+const flip = (value: boolean, label = SWITCH) =>
+  act(async () => labelled(label).props.onChange({ nativeEvent: { value } }));
 const close = async () => {
   await act(async () => root?.unmount());
   root = null;
@@ -151,6 +166,8 @@ afterEach(async () => {
   gate = Promise.resolve();
   setDraftPlace(null);
   mockPhone.request.mockReset();
+  Object.assign(mockBackground, { on: false, busy: false, available: true, problem: null });
+  mockBackground.turnOn.mockReset();
   await clearSession();
 });
 
@@ -259,4 +276,88 @@ test('with alerts on and the location never asked about, the screen offers to al
   await press('Allow location');
   expect(mockPhone.request).toHaveBeenCalledTimes(1);
   expect(labelled('Use a fixed place instead')).toBeDefined();
+});
+
+test('the app-closed switch starts off, explains first, and reads on once the permission is given', async () => {
+  mockBackground.turnOn.mockImplementation(async () => {
+    mockBackground.on = true;
+    return { ok: true };
+  });
+  await open({ enabled: true }, 'granted');
+  expect(labelled(CLOSED).props.value).toBe(false);
+
+  await flip(true, CLOSED);
+  expect(texts().some((text) => text.startsWith("RETINA will ask for 'Always'"))).toBe(true);
+  expect(mockBackground.turnOn).not.toHaveBeenCalled();
+  expect(labelled(CLOSED).props.value).toBe(false);
+
+  await press('Continue');
+  expect(mockBackground.turnOn).toHaveBeenCalledTimes(1);
+  expect(labelled(CLOSED).props.value).toBe(true);
+  expect(labelled('Continue')).toBeUndefined();
+});
+
+test('a refused or withdrawn background permission leaves the switch off with a note and the settings', async () => {
+  mockBackground.turnOn.mockImplementation(async () => {
+    mockBackground.problem = 'refused';
+    return { ok: false, reason: 'needs-settings' };
+  });
+  await open({ enabled: true }, 'granted');
+  await flip(true, CLOSED);
+  await press('Continue');
+  expect(labelled(CLOSED).props.value).toBe(false);
+  expect(
+    texts().some((text) => text.startsWith("Location access while the app is closed wasn't")),
+  ).toBe(true);
+  await press('Open settings');
+  expect(mockBackground.openSettings).toHaveBeenCalledTimes(1);
+  await close();
+
+  mockBackground.problem = 'withdrawn';
+  await open({ enabled: true }, 'granted');
+  expect(labelled(CLOSED).props.value).toBe(false);
+  expect(texts().some((text) => text.includes('is no longer allowed'))).toBe(true);
+  expect(labelled('Open settings')).toBeDefined();
+});
+
+test('the app-closed switch is absent for a fixed place and with alerts off, and disabled until location is allowed', async () => {
+  await open({ enabled: true, mode: 'fixed', fixed_location: PLACE }, 'granted');
+  expect(labelled(CLOSED)).toBeUndefined();
+  await close();
+  await open({}, 'granted');
+  expect(labelled(CLOSED)).toBeUndefined();
+  await close();
+
+  mockBackground.available = false;
+  await open({ enabled: true }, 'denied');
+  expect(labelled(CLOSED).props.disabled).toBe(true);
+  expect(texts()).toContain('Location has to be allowed first.');
+});
+
+test('the explanation and a problem note are announced on iOS and sit in a live region for Android', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+  const regions = () =>
+    root!.container.queryAll((node) => node.props.accessibilityLiveRegion === 'polite');
+  await open({ enabled: true }, 'granted');
+  await flip(true, CLOSED);
+  expect(announce).toHaveBeenCalledTimes(1);
+  expect(announce.mock.calls[0][0]).toMatch(/^RETINA will ask for 'Always'/);
+  expect(regions()).toHaveLength(1);
+  await close();
+
+  mockBackground.problem = 'withdrawn';
+  await open({ enabled: true }, 'granted');
+  expect(announce).toHaveBeenLastCalledWith(
+    'Location access while the app is closed is no longer allowed, so the switch is off.',
+  );
+  expect(regions()).toHaveLength(1);
+  await close();
+
+  const os = Platform.OS;
+  Platform.OS = 'android';
+  announce.mockClear();
+  await open({ enabled: true }, 'granted');
+  Platform.OS = os;
+  expect(announce).not.toHaveBeenCalled();
+  expect(regions()).toHaveLength(1);
 });
