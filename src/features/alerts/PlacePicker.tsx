@@ -29,6 +29,7 @@ import {
   type BasemapId,
 } from '@/features/map/basemap';
 import { useLastMapBox } from '@/features/map/link';
+import { KeyboardFrameContext, type KeyboardFrame } from '@/features/nodes/detail/keyboard';
 import { useTheme } from '@/theme';
 
 import { getDraftPlace, setDraftPlace } from './draftPlace';
@@ -80,6 +81,20 @@ function useBasemap(): BasemapId | undefined {
     };
   }, []);
   return handPicked === undefined ? undefined : (handPicked ?? DEFAULT_BASEMAP[scheme]);
+}
+
+/** Listeners to one event: `add` subscribes one and returns the unsubscribe, `call` calls them all. */
+function listeners() {
+  const set = new Set<() => void>();
+  return {
+    add: (listener: () => void) => {
+      set.add(listener);
+      return () => {
+        set.delete(listener);
+      };
+    },
+    call: () => set.forEach((listener) => listener()),
+  };
 }
 
 function openLink(url: string) {
@@ -185,9 +200,15 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
   const mapRef = useRef<MapRef>(null);
   const frameRef = useRef<ViewInstance>(null);
   const panelRef = useRef<ScrollViewInstance>(null);
-  // How much of the panel shows: the keyboard shrinks it, and the typed coordinates are scrolled
-  // into what is left.
-  const [panelHeight, setPanelHeight] = useState(0);
+  // The panel's top in window coordinates: the map above it gives way to the keyboard, so it moves.
+  const [panelTop, setPanelTop] = useState(0);
+  const [panelLaidOut] = useState(listeners);
+  const [panelDragged] = useState(listeners);
+  // Where the typed coordinates scroll, for keeping them clear of the keyboard.
+  const panelFrame = useMemo<KeyboardFrame>(
+    () => ({ top: panelTop, topInset: insets.top, onScrollLayout: panelLaidOut.add }),
+    [panelTop, insets.top, panelLaidOut],
+  );
   // The screen's top in window coordinates: below the header, where the keyboard's offset starts.
   const [frameTop, setFrameTop] = useState(0);
   // The camera reads its start once, so it is decided once.
@@ -343,7 +364,11 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
         </View>
         <ScrollView
           ref={panelRef}
-          onLayout={(event) => setPanelHeight(event.nativeEvent.layout.height)}
+          onLayout={() => {
+            panelRef.current?.measureInWindow((_x, y) => setPanelTop(y));
+            panelLaidOut.call();
+          }}
+          onScrollBeginDrag={panelDragged.call}
           bounces={false}
           keyboardShouldPersistTaps="handled"
           style={{
@@ -374,12 +399,14 @@ function PlaceMap({ email, basemap, saved }: PlaceMapProps) {
             disabled={saving || !loaded}
             onPress={() => void submit(readPin)}
           />
-          <PlaceFields
-            disabled={saving}
-            onUse={(place) => void submit(async () => place)}
-            scrollRef={panelRef}
-            visibleHeight={panelHeight}
-          />
+          <KeyboardFrameContext.Provider value={panelFrame}>
+            <PlaceFields
+              disabled={saving}
+              onUse={(place) => void submit(async () => place)}
+              scrollRef={panelRef}
+              onPanelDrag={panelDragged.add}
+            />
+          </KeyboardFrameContext.Provider>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>

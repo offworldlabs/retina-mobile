@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { act, createElement } from 'react';
+import { act, Children, createElement, type ReactElement, type ReactNode } from 'react';
 import { AccessibilityInfo, Keyboard, ScrollView, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
@@ -160,34 +160,115 @@ test('the map says what it is, and the place under the pin is spoken once the pi
   );
 });
 
-test('the typed coordinates are scrolled above the keyboard once it is up, and again as the panel shrinks', async () => {
-  const shown: (() => void)[] = [];
+type Part = { top: number; height: number; box: number };
+
+/**
+ * The picker with the coordinate fields open over a panel laid out from frames read on an iPhone
+ * 17e: the panel's top and height in the window, its scroll offset, and each part of the form in
+ * its content, from a field's label down to the button, with the field's box `box` under the
+ * part's top. Measuring reads these and scrollTo moves the offset.
+ */
+async function typing(
+  parts: Record<string, Part>,
+  panel: { top: number; height: number; offset: number },
+) {
+  const keyboard: Record<string, ((event: unknown) => void)[]> = {};
   jest.spyOn(Keyboard, 'addListener').mockImplementation(((name: string, listener: () => void) => {
-    if (name === 'keyboardDidShow') shown.push(listener);
+    (keyboard[name] ??= []).push(listener);
     return { remove: jest.fn() };
   }) as never);
-  const keyboardUp = jest.spyOn(Keyboard, 'isVisible').mockReturnValue(false);
   jest.spyOn(ScrollView.prototype, 'getInnerViewRef').mockReturnValue({} as never);
-  const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo');
-  // The form begins 300 down the panel's content and is 224 tall.
-  jest
-    .spyOn(View.prototype, 'measureLayout')
-    .mockImplementation(((_to: unknown, done: (...args: number[]) => void) =>
-      done(0, 300, 358, 224)) as never);
+  const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation((to) => {
+    panel.offset = (to as { y: number }).y;
+  });
+  // A part is known by the label of the field it starts with. The views share one mock of each
+  // measure, the panel's included.
+  type Measured = (x: number, y: number, width: number, height: number) => void;
+  const partOf = (view: { props: { children: ReactNode } }) =>
+    parts[
+      (Children.toArray(view.props.children)[0] as ReactElement<{ label: string }>).props.label
+    ];
+  jest.spyOn(View.prototype, 'measureLayout').mockImplementation(function (
+    this: never,
+    _to: unknown,
+    done: Measured,
+  ) {
+    done(0, partOf(this).top, 358, partOf(this).height);
+  } as never);
+  jest.spyOn(View.prototype, 'measureInWindow').mockImplementation(function (
+    this: never,
+    done: Measured,
+  ) {
+    const at = (y: number, height: number) => done(0, y, 390, height);
+    if ((this as object) instanceof ScrollView) at(panel.top, panel.height);
+    else at(panel.top + partOf(this).top - panel.offset, partOf(this).height);
+  } as never);
   await open({ enabled: true });
   await press('Type coordinates');
-  await act(async () => find('Latitude').props.onFocus({}));
-  const panel = root!.container.queryAll((n) => n.props.keyboardShouldPersistTaps === 'handled')[0];
-  const resize = (height: number) =>
-    act(async () => panel.props.onLayout({ nativeEvent: { layout: { height } } }));
+  for (const [label, { box }] of Object.entries(parts)) {
+    await act(async () => find(label).props.onLayout?.({ nativeEvent: { layout: { y: box } } }));
+  }
+  const panelNode = root!.container.queryAll(
+    (n) => n.props.keyboardShouldPersistTaps === 'handled',
+  )[0];
+  return {
+    scrollTo,
+    focus: (label: string) => act(async () => find(label).props.onFocus({})),
+    keyboard: (name: string, screenY: number) =>
+      act(async () =>
+        keyboard[name]?.forEach((listener) => listener({ endCoordinates: { screenY } })),
+      ),
+    drag: () => act(async () => panelNode.props.onScrollBeginDrag({})),
+    resize: (height: number) => {
+      panel.height = height;
+      return act(async () => panelNode.props.onLayout({ nativeEvent: { layout: { height } } }));
+    },
+  };
+}
 
-  await resize(210);
+test('the field with focus and the button under it come above the keyboard, the field first when both do not fit', async () => {
+  // Largest text: the panel runs from 240 to the keyboard at 543; each box is 88 tall, 80 under
+  // its label, and the button, 152 tall, ends 249 under the Longitude box's top.
+  const { scrollTo, focus, keyboard } = await typing(
+    { Latitude: { top: 400, height: 505, box: 80 }, Longitude: { top: 576, height: 329, box: 80 } },
+    { top: 240, height: 303, offset: 0 },
+  );
+  await focus('Latitude');
   expect(scrollTo).not.toHaveBeenCalled();
-  keyboardUp.mockReturnValue(true);
-  await act(async () => shown.forEach((listener) => listener()));
-  // 210 shows less than the form's 224 tall: its top, the latitude, goes to the panel's top.
-  expect(scrollTo).toHaveBeenLastCalledWith({ y: 300, animated: true });
-  // At 260 the form fits with 12 to spare: its bottom meets the fold.
-  await resize(260);
-  expect(scrollTo).toHaveBeenLastCalledWith({ y: 276, animated: true });
+  await keyboard('keyboardDidShow', 543);
+  // The Latitude box and the button take 441 with the gap, more than the 303: the box goes to the
+  // panel's top, 240 to 328.
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 480, animated: true });
+  // Focus moves with the keyboard up. The Longitude box and the button fit: the box at 278 to
+  // 366, the button 375 to 527, 16 above the keyboard.
+  await focus('Longitude');
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 618, animated: true });
+  // Back to the Latitude box, now above the panel's top: it comes down to it.
+  await focus('Latitude');
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 480, animated: true });
+  expect(scrollTo).toHaveBeenCalledTimes(3);
+});
+
+test('the button follows the keyboard as its predictions bar shows, but a field dragged away stays away', async () => {
+  // Default text: Longitude box 431 to 477, the button 486 to 532; the panel ends at 567, where the
+  // keyboard first is.
+  const panel = { top: 240, height: 327, offset: 521 };
+  const { scrollTo, focus, keyboard, drag, resize } = await typing(
+    { Latitude: { top: 600, height: 213, box: 29 }, Longitude: { top: 683, height: 130, box: 29 } },
+    panel,
+  );
+  await focus('Longitude');
+  await keyboard('keyboardDidShow', 567);
+  expect(scrollTo).not.toHaveBeenCalled();
+  // The predictions bar takes the keyboard's top to 543, above the panel's end: the button goes 5 up.
+  await keyboard('keyboardDidChangeFrame', 543);
+  expect(scrollTo).toHaveBeenLastCalledWith({ y: 526, animated: true });
+  // The user drags the field down under the keyboard, to 652; neither the panel nor the keyboard
+  // changing size brings it back.
+  await drag();
+  panel.offset = 300;
+  await resize(303);
+  await keyboard('keyboardDidChangeFrame', 567);
+  await keyboard('keyboardDidShow', 543);
+  expect(scrollTo).toHaveBeenCalledTimes(1);
 });
