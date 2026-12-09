@@ -122,10 +122,49 @@ export function summaryOf(view: AlertsView): string {
 /** What the server does with the location, worded as it does it. */
 export const LOCATION_USE_TEXT: Record<AlertMode, string> = {
   live:
-    'Your location is used to check for anomalous objects near you. It is sent only while the ' +
-    'app is open. It is deleted after 6 hours without an update, when you turn alerts off, ' +
-    'when you sign out and when you delete your account.',
+    'Your location is used to check for anomalous objects near you. It is sent while the app ' +
+    "is open and, when 'Alert me when the app is closed' is on, also while it is closed. It is " +
+    'deleted after 6 hours without an update, when you turn alerts off, when you sign out and ' +
+    'when you delete your account.',
   fixed:
     'Your fixed place is used to check for anomalous objects near it. It is kept until you ' +
     'remove it, turn alerts off or delete your account.',
 };
+
+/** What the phone is asked for when alerts while the app is closed are turned on. */
+export const BACKGROUND_ASK_IOS =
+  "RETINA will ask for 'Always' location access, so your position is also sent while the app " +
+  'is closed, when you move a few hundred metres. iOS decides when to wake the app, so if you ' +
+  'swipe it away, alerts may stop until you open it again.';
+/**
+ * The Android notice before the permission, which is the store's prominent disclosure. The step
+ * depends on the version: 11 and above open a settings page, 10 asks in a dialog, and below that
+ * the location permission already covers it.
+ */
+export function backgroundAskAndroid(version: number | string): string {
+  const api = Number(version);
+  const step =
+    api >= 30
+      ? "Android will open its settings: choose 'Allow all the time'."
+      : api === 29
+        ? "Android will ask: choose 'Allow all the time'."
+        : null;
+  return [
+    'RETINA collects location data to alert you to anomalous objects near you, even when the ' +
+      'app is closed or not in use.',
+    'Android allows only a few updates an hour, and on some phones swiping the app away stops ' +
+      'them until you open the app again.',
+    step,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** Why the switch is off though the user did not turn it off, and what to do. */
+export const BACKGROUND_NOTES = {
+  refused:
+    "Location access while the app is closed wasn't allowed, so the switch stays off. You can " +
+    "allow it in your phone's settings.",
+  withdrawn: 'Location access while the app is closed is no longer allowed, so the switch is off.',
+  failed: "Couldn't turn this on. Try again.",
+} as const;

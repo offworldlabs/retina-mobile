@@ -12,6 +12,7 @@ import { Notice } from '@/features/network';
 import { useTheme } from '@/theme';
 
 import { AlertSwitchCard } from './AlertSwitchCard';
+import { BackgroundAlertsCard } from './BackgroundAlertsCard';
 import { DistanceCard } from './DistanceCard';
 import { LOCATION_USE_TEXT } from './model';
 import { useAlertActions } from './useAlertActions';
@@ -34,6 +35,7 @@ function Controls({ email, settings }: { email: string; settings: AlertSettings 
     <>
       <AlertSwitchCard alerts={alerts} />
       <WhereFromCard alerts={alerts} />
+      <BackgroundAlertsCard view={alerts.view} />
       <DistanceCard alerts={alerts} />
       <Card title="Your location">
         <ThemedText>{LOCATION_USE_TEXT[alerts.view.mode]}</ThemedText>
