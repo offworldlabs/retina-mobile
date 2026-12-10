@@ -3,6 +3,7 @@ import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { AppState } from 'react-native';
 
+import { isOffline } from '@/api/network';
 import { clearSession, saveSession } from '@/auth/tokenStore';
 
 import '../background/task';
@@ -40,6 +41,7 @@ jest.mock('expo-location', () => ({
   stopLocationUpdatesAsync: jest.fn(),
 }));
 jest.mock('expo-task-manager', () => ({ defineTask: jest.fn() }));
+jest.mock('@/api/network', () => ({ isOffline: jest.fn() }));
 // Taken before any reset: the task is defined once, when its module loads.
 const [[, runTask]] = jest.mocked(TaskManager.defineTask).mock.calls;
 
@@ -101,6 +103,14 @@ test('a background send answered 409 or 401 stops the updates, and one that neve
   await deliver(now);
   expect(globalThis.fetch).toHaveBeenCalledTimes(3);
   expect(os.stopLocationUpdatesAsync).toHaveBeenCalledTimes(2);
+});
+
+test('keeps sending after the phone reports no network, as Android does for a closed app between deliveries', async () => {
+  await deliver(now);
+  jest.mocked(isOffline).mockReturnValue(true);
+  now += 30_000;
+  await deliver(now);
+  expect(globalThis.fetch).toHaveBeenCalledTimes(2);
 });
 
 test('starts coarse background updates only with Always on iOS or all the time on Android', async () => {
