@@ -148,5 +148,12 @@ iOS needs an APNs key in the Expo project's credentials. That takes a paid Apple
 
 Notifications on Android use two channels, "Node status" (id `node-status`) and "Anomaly alerts" (id `anomaly-alerts`).
 
-Location is read in the foreground only.
+Location is read in the foreground unless background alerts are turned on.
 The app asks for it only when live alerts are turned on or "Use my current location" is tapped.
+
+### Background location
+
+Background location is opt-in, through a switch on the alerts screen, and only serves anomaly alerts.
+The `expo-location` plugin in `app.config.ts` sets `isIosBackgroundLocationEnabled` (adds the `location` background mode) and `isAndroidBackgroundLocationEnabled` (adds `ACCESS_BACKGROUND_LOCATION`).
+`isAndroidForegroundServiceEnabled` stays `false`, so Android runs no location foreground service and shows no permanent notification.
+Changing these flags needs a native rebuild (`npm run native:clean`, then build again).
