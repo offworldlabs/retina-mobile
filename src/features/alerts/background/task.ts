@@ -3,9 +3,10 @@ import * as TaskManager from 'expo-task-manager';
 import { AppState } from 'react-native';
 
 import { sendLiveLocation } from '@/api/anomalyAlerts';
-import { setAuthTokenProvider } from '@/api/client';
+import { createApiClient, setAuthTokenProvider } from '@/api/client';
 import { HttpError, UnauthorizedError } from '@/api/errors';
 import { currentSession, restoreSession } from '@/auth/tokenStore';
+import { apiBaseUrl } from '@/config/env';
 
 import { liveBodyOf, type LiveFix } from '../sharing';
 import {
@@ -25,6 +26,13 @@ import { liveLocationGate } from './sendGate';
 // The server takes a fix until it is 6 hours old. A phone that stays put can hand over one taken
 // well before (Doze holds back the job that delivers it), and it is still where the phone is.
 const MAX_FIX_AGE_MS = 6 * 3_600_000 - 600_000;
+
+// The app's client refuses a request while the phone last reported no network. Android blocks a
+// closed app's network a few seconds after it leaves the screen and lifts the block only while a
+// delivery runs, so that report says offline at every delivery but one made just after. Here the
+// request finds out itself: with no network it fails at once, and the gate backs off as for any
+// failure.
+const backgroundApi = createApiClient({ baseUrl: apiBaseUrl, isOffline: () => false });
 
 type Delivery = { locations?: unknown } | null | undefined;
 
@@ -70,7 +78,7 @@ async function deliver(data: Delivery): Promise<void> {
   const now = Date.now();
   const body = now - fix.observedAtMs < MAX_FIX_AGE_MS ? liveBodyOf(fix, now) : null;
   if (!body) return;
-  const answer = await liveLocationGate.attempt(() => sendLiveLocation(body));
+  const answer = await liveLocationGate.attempt(() => sendLiveLocation(body, backgroundApi));
   if (answer.kind !== 'failed') return;
   const { error } = answer;
   // 409: alerts are off or use a fixed place. 401: the session is over.
