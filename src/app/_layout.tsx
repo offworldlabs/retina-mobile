@@ -4,6 +4,7 @@ import { getFocusedRouteNameFromRoute } from 'expo-router/react-navigation';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import { useEffect } from 'react';
+import { Platform } from 'react-native';
 
 import { QueryProvider } from '@/api';
 import { AuthProvider } from '@/auth';
@@ -53,6 +54,18 @@ export default function RootLayout() {
                 {/* The node charts read sideways drags, so only the edge swipe goes back. */}
                 <Stack.Screen name="nodes/[id]" options={{ fullScreenGestureEnabled: false }} />
                 <Stack.Screen name="notifications" />
+                {/* The sky view reads sideways drags, so only the edge swipe goes back. Its
+                    backdrop is always dark, so the status bar is light. iOS asks the screen
+                    for it and never reads StatusBar. On Android a screen's style would apply
+                    to every later screen too, so there the sky view's StatusBar sets it. */}
+                <Stack.Screen
+                  name="sky"
+                  options={{
+                    title: 'Sky view',
+                    fullScreenGestureEnabled: false,
+                    statusBarStyle: Platform.OS === 'ios' ? 'light' : undefined,
+                  }}
+                />
                 {/* Titled here, so the back button reads "Account", then "Anomaly alerts". */}
                 <Stack.Screen
                   name="account/alerts"

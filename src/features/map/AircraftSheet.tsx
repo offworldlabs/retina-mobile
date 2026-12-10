@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, View } from 'react-native';
 
-import { ThemedText } from '@/components';
+import { Button, ThemedText } from '@/components';
 import { useTheme } from '@/theme';
 
 import type { LiveAircraft } from './feed';
 import type { MapNode } from './nodes';
+import { useOpenSky } from './openSky';
 import type { TrackHistoryStatus } from './useTrackHistory';
 
 /** The history spans the card offers and the state of the one picked. */
@@ -28,6 +29,8 @@ export type AircraftSheetProps = {
   onClose: () => void;
   /** The aircraft the map was asked to open, while the feed has not shown it yet. */
   finding?: { hex: string; callsign: string | null } | null;
+  /** The alert whose object the card was opened on; the card then offers the sky view. */
+  alertId?: string | null;
   /** The track history row; null or absent for an account without history. */
   history?: HistoryControls | null;
   /** Shown at the bottom of the card, under a hairline. */
@@ -215,10 +218,12 @@ export function AircraftSheet({
   nodesByRef,
   onClose,
   finding,
+  alertId,
   history,
   footer,
 }: AircraftSheetProps) {
   const { colors, spacing, radius } = useTheme();
+  const openSky = useOpenSky();
   if (id === null) return null;
   // Until the feed shows it, the card names the aircraft as it was asked for.
   const sought = aircraft ? null : finding;
@@ -298,6 +303,9 @@ export function AircraftSheet({
           </ThemedText>
         )}
         {history && <HistoryRow history={history} />}
+        {alertId ? (
+          <Button variant="secondary" label="Look in the sky" onPress={() => openSky(alertId)} />
+        ) : null}
         {footer && (
           <View
             style={{

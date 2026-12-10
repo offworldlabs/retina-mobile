@@ -82,7 +82,14 @@ export function useLastMapBox(): FeedBox {
   return useSyncExternalStore(lastBox.subscribe, lastBox.get);
 }
 
-export type MapFocusRequest = { hex: string; lat: number; lon: number; callsign: string | null };
+export type MapFocusRequest = {
+  hex: string;
+  lat: number;
+  lon: number;
+  callsign: string | null;
+  /** The alert whose prediction was read, which the card's sky action opens. */
+  alertId?: string;
+};
 
 /** A focus request waiting for the map, numbered so each is applied once. */
 export type PendingMapFocus = MapFocusRequest & { seq: number };
@@ -93,8 +100,15 @@ let lastSeq = 0;
 /** Asks the map to fly to an aircraft and open its card; the newest request wins. */
 export function requestMapFocus(request: MapFocusRequest): void {
   lastSeq += 1;
-  const { hex, lat, lon, callsign } = request;
-  focus.set({ hex, lat, lon, callsign, seq: lastSeq });
+  const { hex, lat, lon, callsign, alertId } = request;
+  focus.set({
+    hex,
+    lat,
+    lon,
+    callsign,
+    ...(alertId === undefined ? {} : { alertId }),
+    seq: lastSeq,
+  });
 }
 
 /** The request the map has not applied yet, if any. */
@@ -113,15 +127,23 @@ export function finishMapFocus(seq: number): void {
 }
 
 /** A line for the map to show for a while, numbered so one asked again shows afresh. */
-export type PendingMapNote = { text: string; seq: number };
+export type PendingMapNote = {
+  text: string;
+  seq: number;
+  /** The alert whose prediction was read: the note then offers the sky view for it. */
+  alertId?: string;
+};
 
 const note = createStore<PendingMapNote | null>(null);
 let lastNoteSeq = 0;
 
-/** Asks the map to show `text` for a short while; the newest note replaces any showing. */
-export function requestMapNote(text: string): void {
+/**
+ * Asks the map to show `text` for a short while; the newest note replaces any showing. With an
+ * `alertId` the note offers the sky view for that alert.
+ */
+export function requestMapNote(text: string, alertId?: string): void {
   lastNoteSeq += 1;
-  note.set({ text, seq: lastNoteSeq });
+  note.set({ text, ...(alertId === undefined ? {} : { alertId }), seq: lastNoteSeq });
 }
 
 /** The note the map has not finished showing, if any. */
