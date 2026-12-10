@@ -14,6 +14,11 @@ import type { PushPermission } from './types';
 
 /** The Android channel the server names in every node push. */
 export const CHANNEL_ID = 'node-status';
+/** The Android channel the server names in every anomalous-object push. */
+export const ALERT_CHANNEL_ID = 'anomaly-alerts';
+
+// The longest object or alert id taken from a push's data, which anything could have put there.
+const MAX_ID_LENGTH = 64;
 
 export const CHECKING: PushPermission = { status: 'checking' };
 const UNDETERMINED: PushPermission = { status: 'undetermined' };
@@ -97,16 +102,22 @@ export function saveRefused(refused: boolean): Promise<void> {
 let channel: Promise<void> | null = null;
 
 /**
- * Creates the node status channel, once per run, on Android. Android 13 shows no permission
- * prompt and hands out no token before a channel exists. Never rejects; a failure is tried again
- * next time.
+ * Creates the node status and anomaly alert channels, once per run, on Android. Android 13 shows no
+ * permission prompt and hands out no token before a channel exists. Never rejects; a failure is
+ * tried again next time.
  */
 export function ensureChannel(): Promise<void> {
   if (Platform.OS !== 'android') return Promise.resolve();
-  channel ??= setNotificationChannelAsync(CHANNEL_ID, {
-    name: 'Node status',
-    importance: AndroidImportance.HIGH,
-  }).then(
+  channel ??= Promise.all([
+    setNotificationChannelAsync(CHANNEL_ID, {
+      name: 'Node status',
+      importance: AndroidImportance.HIGH,
+    }),
+    setNotificationChannelAsync(ALERT_CHANNEL_ID, {
+      name: 'Anomaly alerts',
+      importance: AndroidImportance.HIGH,
+    }),
+  ]).then(
     () => undefined,
     () => {
       channel = null;
@@ -121,4 +132,22 @@ export function nodeRefOf(notification: Notification): string | null {
   const ref = data?.node_ref;
   const ours = data?.type === 'node_offline' || data?.type === 'node_online';
   return ours && typeof ref === 'string' && ref !== '' ? ref : null;
+}
+
+export type AlertTarget = { objectId: string; alertId: string | undefined };
+
+/**
+ * The anomalous object a push from the server is about, by the id the public feed listed it under
+ * when the push was sent, and the alert that says which id it has now; null for any other data.
+ */
+export function alertTargetOf(
+  data: Record<string, unknown> | null | undefined,
+): AlertTarget | null {
+  const id = data?.object_id;
+  const alert = data?.alert_id;
+  const ours = data?.type === 'anomaly_alert';
+  if (!ours || typeof id !== 'string' || id === '' || id.length > MAX_ID_LENGTH) return null;
+  const alertId =
+    typeof alert === 'string' && alert !== '' && alert.length <= MAX_ID_LENGTH ? alert : undefined;
+  return { objectId: id, alertId };
 }

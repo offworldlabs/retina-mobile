@@ -10,6 +10,7 @@ import { EmailSection } from '@/features/account/EmailSection';
 import { KeyboardScrollView } from '@/features/account/KeyboardScrollView';
 import { ProfileSection } from '@/features/account/ProfileSection';
 import { SessionsSection } from '@/features/account/SessionsSection';
+import { AlertsEntry } from '@/features/alerts/AlertsEntry';
 import { useTheme } from '@/theme';
 
 export default function AccountScreen() {
@@ -79,6 +80,7 @@ export default function AccountScreen() {
           onPress={() => router.push('/account/api-access')}
         />
       </Card>
+      <AlertsEntry email={state.email} onPress={() => router.push('/account/alerts')} />
       <Button variant="secondary" label="Sign out" onPress={confirmSignOut} />
       <DeleteSection email={state.email} />
     </KeyboardScrollView>

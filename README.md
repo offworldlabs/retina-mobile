@@ -146,4 +146,7 @@ Android also needs a Firebase project's `google-services.json`, passed as `GOOGL
 
 iOS needs an APNs key in the Expo project's credentials. That takes a paid Apple Developer account.
 
-Notifications on Android use one channel, "Node status" (id `node-status`).
+Notifications on Android use two channels, "Node status" (id `node-status`) and "Anomaly alerts" (id `anomaly-alerts`).
+
+Location is read in the foreground only.
+The app asks for it only when live alerts are turned on or "Use my current location" is tapped.

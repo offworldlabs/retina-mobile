@@ -42,13 +42,16 @@ import {
 } from './basemap';
 import { feedBoxOf, type FeedBox, type LiveAircraft } from './feed';
 import {
+  clearMapNote,
   finishMapFocus,
   INITIAL_VIEW,
   setLastMapBox,
   useMapFocus,
+  useMapNote,
   type PendingMapFocus,
 } from './link';
 import type { LiveFeedState } from './liveFeed';
+import { MapNote } from './MapNote';
 import { NodeSheet } from './NodeSheet';
 import { nodesAtSite, useMapNodes } from './nodes';
 import { nearestFeature } from './pick';
@@ -77,6 +80,8 @@ const FOCUS_ZOOM = 9.5;
 const FOCUS_FLIGHT_MS = 1000;
 // How long the card waits for the feed to show an aircraft it was asked to open.
 const FINDING_TIMEOUT_MS = 10_000;
+// How long a note another screen asked for stays over the map.
+const NOTE_SHOWN_MS = 8000;
 
 const CONTROL_SIZE = 44;
 
@@ -576,6 +581,14 @@ export function LiveMap() {
     return () => clearTimeout(timer);
   }, [finding, focused, foreground]);
 
+  // A note, as the wait above, runs only on screen, afresh each time the map comes back.
+  const note = useMapNote();
+  useEffect(() => {
+    if (note === null || !focused || !foreground) return;
+    const timer = setTimeout(clearMapNote, NOTE_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [note, focused, foreground]);
+
   // History for an account with the data API, over a span it may ask for.
   const maxSpanS = access.kind === 'entitled' ? access.maxHistorySpanS : undefined;
   const windows = useMemo(
@@ -706,7 +719,11 @@ export function LiveMap() {
             </View>
             <BasemapButton basemap={basemap} onPress={cycleBasemap} />
           </View>
-          <View pointerEvents="box-none" style={{ flex: 1, justifyContent: 'flex-end' }}>
+          <View
+            pointerEvents="box-none"
+            style={{ flex: 1, justifyContent: 'flex-end', gap: spacing.md }}
+          >
+            {note !== null && <MapNote text={note.text} />}
             {selection === null && <Attribution basemap={basemap} />}
           </View>
           <AircraftSheet

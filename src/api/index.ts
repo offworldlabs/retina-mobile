@@ -122,6 +122,17 @@ export {
   type PushPlatform,
 } from './push';
 export {
+  alertSettingsQuery,
+  fetchAlertObject,
+  fetchAlertSettings,
+  sendLiveLocation,
+  updateAlertSettings,
+  type AlertObject,
+  type AlertSettings,
+  type AlertSettingsChange,
+  type LiveFix,
+} from './anomalyAlerts';
+export {
   dataAccessQuery,
   fetchAircraftHistory,
   fetchDataAccess,

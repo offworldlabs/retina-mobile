@@ -3177,6 +3177,182 @@
         }
       }
     },
+    "/api/auth/me/anomaly-alerts": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "My Anomaly Alerts",
+        "description": "The caller's anomaly alerts: off, until they choose.",
+        "operationId": "my_anomaly_alerts_api_auth_me_anomaly_alerts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalyAlertSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session of an account: signed out, or an Access identity or the anonymous admin."
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Change My Anomaly Alerts",
+        "description": "Change the caller's anomaly alerts, and answer them as they now stand.\n\nAlerts on from a fixed location need one, given now or before. Turning them\noff always works, and leaves no location stored: the fixed one is cleared,\none sent with the change included, and the live one deleted, as are the\nalerts already sent.",
+        "operationId": "change_my_anomaly_alerts_api_auth_me_anomaly_alerts_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnomalyAlertChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalyAlertSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session of an account: signed out, or an Access identity or the anonymous admin."
+          },
+          "422": {
+            "description": "The body does not fit the schema, or breaks a rule. `detail` says which field, never the value sent."
+          },
+          "429": {
+            "description": "Too many requests from this account. Wait `Retry-After` seconds, then ask again.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until every full window has room again.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy. Wait `Retry-After` seconds, then ask again."
+          }
+        }
+      }
+    },
+    "/api/auth/me/anomaly-alerts/location": {
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Send My Location",
+        "description": "Store where the caller's device is, for alerts from its live location.\n\nIt lives as long as the app session that sent it, and no longer than\nANOMALY_ALERT_LIVE_STALE_S after it was taken. A fix taken more than five\nminutes ahead of the server's clock, or already that old, is 422.",
+        "operationId": "send_my_location_api_auth_me_anomaly_alerts_location_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveLocation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "No session of an account: signed out, or an Access identity or the anonymous admin."
+          },
+          "409": {
+            "description": "Not stored: the account has alerts off, or has them from a fixed location."
+          },
+          "422": {
+            "description": "The body does not fit the schema, or breaks a rule. `detail` says which field, never the value sent."
+          },
+          "429": {
+            "description": "Too many requests from this account. Wait `Retry-After` seconds, then ask again.",
+            "headers": {
+              "Retry-After": {
+                "description": "Whole seconds until every full window has room again.",
+                "required": true,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database is busy. Wait `Retry-After` seconds, then ask again."
+          }
+        }
+      }
+    },
+    "/api/auth/me/anomaly-alerts/predictions/{alert_id}": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "My Alert Prediction",
+        "description": "Where the object of one of the caller's alerts is predicted to go, and\nwhere to look for it along the way from the caller's location now.\n\nOnly the account the alert went to reads it, and only for\nANOMALY_ALERT_READ_WINDOW_S after it was raised. The steps are read from\nthe account's location as the watcher would take it now, and are empty\nwhile there is none.",
+        "operationId": "my_alert_prediction_api_auth_me_anomaly_alerts_predictions__alert_id__get",
+        "parameters": [
+          {
+            "name": "alert_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Alert Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnomalyAlertPrediction"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session of an account: signed out, or an Access identity or the anonymous admin."
+          },
+          "404": {
+            "description": "No alert of this account's has that id, its read window has passed, or this server sends no anomaly alerts. The answer is the same for each."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -7381,6 +7557,192 @@
         "title": "Agreements",
         "description": "Three separately versioned records, because they are withdrawn separately."
       },
+      "AnomalyAlertChange": {
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "live",
+                  "fixed"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mode"
+          },
+          "fixed_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FixedLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_distance_km": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Distance Km"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AnomalyAlertChange",
+        "description": "What the account changes about its alerts. A key left out is left alone,\nand so is null for `enabled` and `mode`; null clears the other two."
+      },
+      "AnomalyAlertPrediction": {
+        "properties": {
+          "alert_id": {
+            "type": "string",
+            "title": "Alert Id"
+          },
+          "object_id": {
+            "type": "string",
+            "title": "Object Id"
+          },
+          "created_at": {
+            "type": "number",
+            "title": "Created At"
+          },
+          "path": {
+            "items": {
+              "$ref": "#/components/schemas/PredictedPosition"
+            },
+            "type": "array",
+            "title": "Path"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/SkyPosition"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "first_visible": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkyPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "best": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkyPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "alert_id",
+          "object_id",
+          "created_at",
+          "path",
+          "steps",
+          "first_visible",
+          "best"
+        ],
+        "title": "AnomalyAlertPrediction",
+        "description": "An alert's predicted path, and where to look along it from where the\naccount is now."
+      },
+      "AnomalyAlertSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "live",
+              "fixed"
+            ],
+            "title": "Mode"
+          },
+          "fixed_location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FixedLocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "max_distance_km": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Distance Km"
+          },
+          "max_range_km": {
+            "type": "number",
+            "title": "Max Range Km"
+          },
+          "live_location_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Location At"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "mode",
+          "fixed_location",
+          "max_distance_km",
+          "max_range_km",
+          "live_location_at",
+          "available"
+        ],
+        "title": "AnomalyAlertSettings",
+        "description": "The account's alerts as they stand, and this server's limits on them."
+      },
       "ArchiveAdsb": {
         "properties": {
           "from": {
@@ -8580,6 +8942,30 @@
         "title": "ErrorBody",
         "description": "The shape every node-API refusal wears. `error` is a stable slug;\n`detail`, present only when it applies, names the offending field or value\nrather than describing it. Registration's own refusals never carry\n`detail`, by design."
       },
+      "FixedLocation": {
+        "properties": {
+          "lat": {
+            "type": "number",
+            "maximum": 90,
+            "minimum": -90,
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "maximum": 180,
+            "minimum": -180,
+            "title": "Lon"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "FixedLocation",
+        "description": "A place, in degrees."
+      },
       "GrantRequest": {
         "properties": {
           "ends_at": {
@@ -9107,6 +9493,43 @@
           "aircraft"
         ],
         "title": "LiveAircraftList"
+      },
+      "LiveLocation": {
+        "properties": {
+          "lat": {
+            "type": "number",
+            "maximum": 90,
+            "minimum": -90,
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "maximum": 180,
+            "minimum": -180,
+            "title": "Lon"
+          },
+          "accuracy_m": {
+            "type": "number",
+            "maximum": 10000,
+            "minimum": 0,
+            "title": "Accuracy M"
+          },
+          "observed_at": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "title": "Observed At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lat",
+          "lon",
+          "accuracy_m",
+          "observed_at"
+        ],
+        "title": "LiveLocation",
+        "description": "Where the app's device is, and when it took the fix."
       },
       "LookupAircraft": {
         "properties": {
@@ -9684,6 +10107,40 @@
         ],
         "title": "PolledRadarRegisterRequest"
       },
+      "PredictedPosition": {
+        "properties": {
+          "t": {
+            "type": "number",
+            "title": "T"
+          },
+          "lat": {
+            "type": "number",
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "title": "Lon"
+          },
+          "alt_m": {
+            "type": "number",
+            "title": "Alt M"
+          },
+          "sigma_m": {
+            "type": "number",
+            "title": "Sigma M"
+          }
+        },
+        "type": "object",
+        "required": [
+          "t",
+          "lat",
+          "lon",
+          "alt_m",
+          "sigma_m"
+        ],
+        "title": "PredictedPosition",
+        "description": "Where the object is predicted to be at `t`."
+      },
       "PublicationChoice": {
         "properties": {
           "version": {
@@ -10140,6 +10597,40 @@
         ],
         "title": "SignedIn",
         "description": "What redeeming a sign-in link answers."
+      },
+      "SkyPosition": {
+        "properties": {
+          "t": {
+            "type": "number",
+            "title": "T"
+          },
+          "az_deg": {
+            "type": "number",
+            "title": "Az Deg"
+          },
+          "el_deg": {
+            "type": "number",
+            "title": "El Deg"
+          },
+          "range_m": {
+            "type": "number",
+            "title": "Range M"
+          },
+          "visible": {
+            "type": "boolean",
+            "title": "Visible"
+          }
+        },
+        "type": "object",
+        "required": [
+          "t",
+          "az_deg",
+          "el_deg",
+          "range_m",
+          "visible"
+        ],
+        "title": "SkyPosition",
+        "description": "Where to look for the object at `t`, from the account's location."
       },
       "Track": {
         "properties": {

@@ -1875,6 +1875,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/anomaly-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Anomaly Alerts
+         * @description The caller's anomaly alerts: off, until they choose.
+         */
+        get: operations["my_anomaly_alerts_api_auth_me_anomaly_alerts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change My Anomaly Alerts
+         * @description Change the caller's anomaly alerts, and answer them as they now stand.
+         *
+         *     Alerts on from a fixed location need one, given now or before. Turning them
+         *     off always works, and leaves no location stored: the fixed one is cleared,
+         *     one sent with the change included, and the live one deleted, as are the
+         *     alerts already sent.
+         */
+        patch: operations["change_my_anomaly_alerts_api_auth_me_anomaly_alerts_patch"];
+        trace?: never;
+    };
+    "/api/auth/me/anomaly-alerts/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Send My Location
+         * @description Store where the caller's device is, for alerts from its live location.
+         *
+         *     It lives as long as the app session that sent it, and no longer than
+         *     ANOMALY_ALERT_LIVE_STALE_S after it was taken. A fix taken more than five
+         *     minutes ahead of the server's clock, or already that old, is 422.
+         */
+        put: operations["send_my_location_api_auth_me_anomaly_alerts_location_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me/anomaly-alerts/predictions/{alert_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Alert Prediction
+         * @description Where the object of one of the caller's alerts is predicted to go, and
+         *     where to look for it along the way from the caller's location now.
+         *
+         *     Only the account the alert went to reads it, and only for
+         *     ANOMALY_ALERT_READ_WINDOW_S after it was raised. The steps are read from
+         *     the account's location as the watcher would take it now, and are empty
+         *     while there is none.
+         */
+        get: operations["my_alert_prediction_api_auth_me_anomaly_alerts_predictions__alert_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -3472,6 +3551,61 @@ export interface components {
             remote_management: components["schemas"]["AcceptanceRecord"];
             publication: components["schemas"]["PublicationChoice"];
         };
+        /**
+         * AnomalyAlertChange
+         * @description What the account changes about its alerts. A key left out is left alone,
+         *     and so is null for `enabled` and `mode`; null clears the other two.
+         */
+        AnomalyAlertChange: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Mode */
+            mode?: ("live" | "fixed") | null;
+            fixed_location?: components["schemas"]["FixedLocation"] | null;
+            /** Max Distance Km */
+            max_distance_km?: number | null;
+        };
+        /**
+         * AnomalyAlertPrediction
+         * @description An alert's predicted path, and where to look along it from where the
+         *     account is now.
+         */
+        AnomalyAlertPrediction: {
+            /** Alert Id */
+            alert_id: string;
+            /** Object Id */
+            object_id: string;
+            /** Created At */
+            created_at: number;
+            /** Path */
+            path: components["schemas"]["PredictedPosition"][];
+            /** Steps */
+            steps: components["schemas"]["SkyPosition"][];
+            first_visible: components["schemas"]["SkyPosition"] | null;
+            best: components["schemas"]["SkyPosition"] | null;
+        };
+        /**
+         * AnomalyAlertSettings
+         * @description The account's alerts as they stand, and this server's limits on them.
+         */
+        AnomalyAlertSettings: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "live" | "fixed";
+            fixed_location: components["schemas"]["FixedLocation"] | null;
+            /** Max Distance Km */
+            max_distance_km: number | null;
+            /** Max Range Km */
+            max_range_km: number;
+            /** Live Location At */
+            live_location_at: number | null;
+            /** Available */
+            available: boolean;
+        };
         /** ArchiveAdsb */
         ArchiveAdsb: {
             /**
@@ -3984,6 +4118,16 @@ export interface components {
             /** Detail */
             detail?: string | null;
         };
+        /**
+         * FixedLocation
+         * @description A place, in degrees.
+         */
+        FixedLocation: {
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+        };
         /** GrantRequest */
         GrantRequest: {
             /** Ends At */
@@ -4131,6 +4275,20 @@ export interface components {
             now: number;
             /** Aircraft */
             aircraft: components["schemas"]["LiveAircraft"][];
+        };
+        /**
+         * LiveLocation
+         * @description Where the app's device is, and when it took the fix.
+         */
+        LiveLocation: {
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Accuracy M */
+            accuracy_m: number;
+            /** Observed At */
+            observed_at: number;
         };
         /** LookupAircraft */
         LookupAircraft: {
@@ -4310,6 +4468,22 @@ export interface components {
             publication: "public" | "private";
         };
         /**
+         * PredictedPosition
+         * @description Where the object is predicted to be at `t`.
+         */
+        PredictedPosition: {
+            /** T */
+            t: number;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Alt M */
+            alt_m: number;
+            /** Sigma M */
+            sigma_m: number;
+        };
+        /**
          * PublicationChoice
          * @description Whether this node's location is published, which is the only thing the
          *     choice governs. Either way the node runs its full pipeline, joins track
@@ -4467,6 +4641,22 @@ export interface components {
              * @description Only for client `app`: the token of its session, to send as `Authorization: Bearer`. The console gets the auth_token cookie instead.
              */
             session_token?: string;
+        };
+        /**
+         * SkyPosition
+         * @description Where to look for the object at `t`, from the account's location.
+         */
+        SkyPosition: {
+            /** T */
+            t: number;
+            /** Az Deg */
+            az_deg: number;
+            /** El Deg */
+            el_deg: number;
+            /** Range M */
+            range_m: number;
+            /** Visible */
+            visible: boolean;
         };
         /**
          * Track
@@ -6979,6 +7169,191 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["NodeMute"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_anomaly_alerts_api_auth_me_anomaly_alerts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnomalyAlertSettings"];
+                };
+            };
+            /** @description No session of an account: signed out, or an Access identity or the anonymous admin. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_my_anomaly_alerts_api_auth_me_anomaly_alerts_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnomalyAlertChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnomalyAlertSettings"];
+                };
+            };
+            /** @description No session of an account: signed out, or an Access identity or the anonymous admin. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body does not fit the schema, or breaks a rule. `detail` says which field, never the value sent. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many requests from this account. Wait `Retry-After` seconds, then ask again. */
+            429: {
+                headers: {
+                    /** @description Whole seconds until every full window has room again. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The database is busy. Wait `Retry-After` seconds, then ask again. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    send_my_location_api_auth_me_anomaly_alerts_location_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LiveLocation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No session of an account: signed out, or an Access identity or the anonymous admin. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not stored: the account has alerts off, or has them from a fixed location. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The body does not fit the schema, or breaks a rule. `detail` says which field, never the value sent. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Too many requests from this account. Wait `Retry-After` seconds, then ask again. */
+            429: {
+                headers: {
+                    /** @description Whole seconds until every full window has room again. */
+                    "Retry-After": number;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The database is busy. Wait `Retry-After` seconds, then ask again. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    my_alert_prediction_api_auth_me_anomaly_alerts_predictions__alert_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                alert_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnomalyAlertPrediction"];
+                };
+            };
+            /** @description No session of an account: signed out, or an Access identity or the anonymous admin. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No alert of this account's has that id, its read window has passed, or this server sends no anomaly alerts. The answer is the same for each. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

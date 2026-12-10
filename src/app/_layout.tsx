@@ -7,6 +7,8 @@ import { useEffect } from 'react';
 
 import { QueryProvider } from '@/api';
 import { AuthProvider } from '@/auth';
+import { AlertLocationProvider } from '@/features/alerts';
+import { useKeepScreenAcrossRemount } from '@/features/navigation/keptScreen';
 import { PushProvider } from '@/features/push';
 import { navigationThemes, useTheme } from '@/theme';
 
@@ -23,6 +25,7 @@ const TAB_TITLES: Partial<Record<string, string>> = {
 
 export default function RootLayout() {
   const { scheme, colors } = useTheme();
+  useKeepScreenAcrossRemount();
 
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.bgPrimary);
@@ -32,25 +35,36 @@ export default function RootLayout() {
     <QueryProvider>
       <AuthProvider>
         <PushProvider>
-          <ThemeProvider value={navigationThemes[scheme]}>
-            <StatusBar style="auto" />
-            <Stack screenOptions={{ headerShown: false }}>
-              <Stack.Screen
-                name="(tabs)"
-                // Until the tabs keep a state of their own, the first tab shows.
-                options={({ route }) => ({
-                  title: TAB_TITLES[getFocusedRouteNameFromRoute(route) ?? 'index'] ?? 'Back',
-                })}
-              />
-              <Stack.Screen name="sign-in" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="auth/link/[token]" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="auth/claim/[token]" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="auth/email/[token]" options={{ presentation: 'modal' }} />
-              {/* The node charts read sideways drags, so only the edge swipe goes back. */}
-              <Stack.Screen name="nodes/[id]" options={{ fullScreenGestureEnabled: false }} />
-              <Stack.Screen name="notifications" />
-            </Stack>
-          </ThemeProvider>
+          <AlertLocationProvider>
+            <ThemeProvider value={navigationThemes[scheme]}>
+              <StatusBar style="auto" />
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen
+                  name="(tabs)"
+                  // Until the tabs keep a state of their own, the first tab shows.
+                  options={({ route }) => ({
+                    title: TAB_TITLES[getFocusedRouteNameFromRoute(route) ?? 'index'] ?? 'Back',
+                  })}
+                />
+                <Stack.Screen name="sign-in" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="auth/link/[token]" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="auth/claim/[token]" options={{ presentation: 'modal' }} />
+                <Stack.Screen name="auth/email/[token]" options={{ presentation: 'modal' }} />
+                {/* The node charts read sideways drags, so only the edge swipe goes back. */}
+                <Stack.Screen name="nodes/[id]" options={{ fullScreenGestureEnabled: false }} />
+                <Stack.Screen name="notifications" />
+                {/* Titled here, so the back button reads "Account", then "Anomaly alerts". */}
+                <Stack.Screen
+                  name="account/alerts"
+                  options={{ headerShown: true, title: 'Anomaly alerts' }}
+                />
+                <Stack.Screen
+                  name="account/alerts-place"
+                  options={{ headerShown: true, title: 'Choose a place' }}
+                />
+              </Stack>
+            </ThemeProvider>
+          </AlertLocationProvider>
         </PushProvider>
       </AuthProvider>
     </QueryProvider>

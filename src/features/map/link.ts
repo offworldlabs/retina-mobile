@@ -3,8 +3,9 @@ import { useSyncExternalStore } from 'react';
 
 import { feedBoxOf, type FeedBox } from './feed';
 
-// What other screens share with the live map: the box it shows the feed, and a request to open
-// it on an aircraft. A module store, so a screen can ask before the map has ever been shown.
+// What other screens share with the live map: the box it shows the feed, a request to open it on an
+// aircraft, and a short note for it to show. A module store, so a screen can ask before the map has
+// ever been shown.
 
 // The web map's default view.
 const INITIAL_CENTER: [lon: number, lat: number] = [-82.39, 34.85];
@@ -68,6 +69,11 @@ export function setLastMapBox(box: FeedBox | null): void {
   if (box !== null) lastBox.set(box);
 }
 
+/** The box the map last sent to the feed, read once; useLastMapBox keeps it current. */
+export function lastMapBox(): FeedBox {
+  return lastBox.get();
+}
+
 /**
  * The box the map last sent to the feed, or the box around INITIAL_VIEW before the map has shown
  * one.
@@ -104,4 +110,31 @@ export function useMapFocus(): PendingMapFocus | null {
 /** Marks request `seq` applied. A newer request made meanwhile stays waiting. */
 export function finishMapFocus(seq: number): void {
   if (focus.get()?.seq === seq) focus.set(null);
+}
+
+/** A line for the map to show for a while, numbered so one asked again shows afresh. */
+export type PendingMapNote = { text: string; seq: number };
+
+const note = createStore<PendingMapNote | null>(null);
+let lastNoteSeq = 0;
+
+/** Asks the map to show `text` for a short while; the newest note replaces any showing. */
+export function requestMapNote(text: string): void {
+  lastNoteSeq += 1;
+  note.set({ text, seq: lastNoteSeq });
+}
+
+/** The note the map has not finished showing, if any. */
+export function pendingMapNote(): PendingMapNote | null {
+  return note.get();
+}
+
+/** The note the map is to show, kept current. */
+export function useMapNote(): PendingMapNote | null {
+  return useSyncExternalStore(note.subscribe, note.get);
+}
+
+/** Takes the note off the map. */
+export function clearMapNote(): void {
+  note.set(null);
 }
