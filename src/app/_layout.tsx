@@ -8,6 +8,7 @@ import { useEffect } from 'react';
 import { QueryProvider } from '@/api';
 import { AuthProvider } from '@/auth';
 import { AlertLocationProvider } from '@/features/alerts';
+import { useKeepScreenAcrossRemount } from '@/features/navigation/keptScreen';
 import { PushProvider } from '@/features/push';
 import { navigationThemes, useTheme } from '@/theme';
 
@@ -24,6 +25,7 @@ const TAB_TITLES: Partial<Record<string, string>> = {
 
 export default function RootLayout() {
   const { scheme, colors } = useTheme();
+  useKeepScreenAcrossRemount();
 
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.bgPrimary);
