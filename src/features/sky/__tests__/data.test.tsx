@@ -452,7 +452,28 @@ test('places the ISS where Skyfield puts it during a visible pass, from the elem
     ),
   );
   await settle();
-  expect(view.bodies.marks.map((mark) => mark.id)).toEqual(['sat-25544']);
-  expect(Math.abs(view.bodies.marks[0].azimuth - 208.9785)).toBeLessThanOrEqual(0.1);
-  expect(Math.abs(view.bodies.marks[0].elevation - 23.5642)).toBeLessThanOrEqual(0.1);
+  const satellites = view.bodies.marks.filter((mark) => mark.category === 'satellite');
+  expect(satellites.map((mark) => mark.id)).toEqual(['sat-25544']);
+  expect(Math.abs(satellites[0].azimuth - 208.9785)).toBeLessThanOrEqual(0.1);
+  expect(Math.abs(satellites[0].elevation - 23.5642)).toBeLessThanOrEqual(0.1);
+});
+
+test('places the Moon where JPL DE421 puts it on a dark night, alongside the satellites', async () => {
+  // DE421 sees it at altitude 26.44, azimuth 265.75 from this made-up place, the Sun far below.
+  jest.setSystemTime(new Date('2026-12-20T00:00:00Z'));
+  serve(() =>
+    json({ available: true, stale: false, fetched_at: null, source: 'CelesTrak', satellites: [] }),
+  );
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: 46.5, lon: 7.25 }, active: true }),
+    ),
+  );
+  await settle();
+  const [moon] = view.bodies.marks.filter((mark) => mark.id === 'moon');
+  expect(moon).toMatchObject({ kind: 'body', category: 'moon', name: 'Moon' });
+  expect(Math.abs(moon.elevation - 26.44)).toBeLessThanOrEqual(0.1);
+  expect(Math.abs(moon.azimuth - 265.75)).toBeLessThanOrEqual(0.1);
 });

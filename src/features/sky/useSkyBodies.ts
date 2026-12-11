@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import type { BodyMark, BodySource } from './bodies';
+import { celestialMarksAt } from './celestial/celestial';
 import { satelliteMarksAt } from './satellites/satelliteMarks';
 import { sunAltitudeDeg } from './satellites/sun';
 import type { Observer } from './types';
@@ -38,6 +39,17 @@ function useSatelliteSource({ observer, active, at, sunAltDeg }: SourceInput): B
   return useMemo(() => ({ marks, note }), [marks, note]);
 }
 
+/** The Moon, the planets and the bright stars the sky is dark enough to show, worked out here. */
+function useCelestialSource({ observer, at, sunAltDeg }: SourceInput): BodySource {
+  const marks = useMemo(() => {
+    if (observer === null || sunAltDeg === null) return NO_MARKS;
+    const visible = celestialMarksAt(observer, at, sunAltDeg);
+    // By day nothing is visible: the same empty list every second leaves the view as it is.
+    return visible.length === 0 ? NO_MARKS : visible;
+  }, [observer, at, sunAltDeg]);
+  return useMemo(() => ({ marks, note: null }), [marks]);
+}
+
 function mergedOf(answers: Answers): SkyBodies {
   return {
     marks: answers.flatMap(([, source]) => source.marks),
@@ -73,6 +85,9 @@ export function useSkyBodies(observer: Observer | null, active: boolean): SkyBod
   const input: SourceInput = { observer, active, at, sunAltDeg };
   // Every body source, one line each, all given the same input. The hooks are called here, in
   // the same order on every render, not from a loop.
-  const answers: Answers = [['satellites', useSatelliteSource(input)]];
+  const answers: Answers = [
+    ['satellites', useSatelliteSource(input)],
+    ['celestial', useCelestialSource(input)],
+  ];
   return useMerged(answers);
 }

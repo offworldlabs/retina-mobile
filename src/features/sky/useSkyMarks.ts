@@ -13,6 +13,8 @@ import { useSkyAircraft } from './useSkyAircraft';
 export const MAX_PLANES = 12;
 /** The most satellites drawn at once, brightest first. */
 export const MAX_SATELLITES = 12;
+/** The most stars drawn at once, the brightest in view. The Moon and planets are not capped. */
+export const MAX_STARS = 20;
 
 const TICK_MS = 1_000;
 // Planes are carried on to the current time this often (5 Hz) between the answers; no request.
@@ -165,13 +167,23 @@ function brighterFirst(a: BodyMark, b: BodyMark): number {
   return b.elevation - a.elevation;
 }
 
-/** The bodies on screen, brightest first, with at most MAX_SATELLITES of the satellites. */
+/**
+ * The bodies on screen, brightest first, with at most MAX_SATELLITES of the satellites and
+ * MAX_STARS of the stars.
+ */
 function bodiesToDraw(inView: BodyMark[]): BodyMark[] {
   let satellites = 0;
+  let stars = 0;
   return [...inView].sort(brighterFirst).filter((body) => {
-    if (body.category !== 'satellite') return true;
-    satellites += 1;
-    return satellites <= MAX_SATELLITES;
+    if (body.category === 'satellite') {
+      satellites += 1;
+      return satellites <= MAX_SATELLITES;
+    }
+    if (body.category === 'star') {
+      stars += 1;
+      return stars <= MAX_STARS;
+    }
+    return true;
   });
 }
 

@@ -13,6 +13,15 @@ export const PILL_TEXT = '#ffffff';
 const OBJECT_COLOR = '#fbbf24';
 // Cyan, apart from the white planes and the amber object: 13.6:1 against the #050B18 canvas.
 const SATELLITE_COLOR = '#67e8f9';
+// The Moon, planets and stars are shown only once the sky is dark, so their contrast is taken
+// against the #050B18 canvas, and the figure in brackets is the CIEDE2000 difference from the
+// nearest other mark colour.
+// Pale moonlight yellow, 18.3:1 (white plane 17.4, amber object 21.3).
+const MOON_COLOR = '#fef9c3';
+// Warm coral, 9.8:1 (amber object 26.3), kept clear of the object's amber.
+const PLANET_COLOR = '#ff9e7a';
+// Blue-white, 16.0:1 (white plane 11.1); the size tells a star from a plane.
+const STAR_COLOR = '#e0e7ff';
 const BODY_COLOR = '#e2e8f0';
 const RING_FILL = 'rgba(5, 11, 24, 0.35)';
 
@@ -25,13 +34,15 @@ const OBJECT_RING = 22;
 type MarkerShape = { size: number; border: number; color: string; diamond: boolean };
 
 // A satellite is a diamond, so it reads apart from the round plane and object rings by shape as
-// well as colour; its 12-point side spans 17 points corner to corner. The other bodies share a
-// plain ring until their own marker is drawn.
+// well as colour; its 12-point side spans 17 points corner to corner. The Moon is the largest body
+// ring and still smaller than the object's, a planet is between, and a star is the smallest ring,
+// so a sky full of stars stays behind the rest. Balloons and launches share a plain ring until
+// their own marker is drawn.
 const BODY_MARKERS: Record<BodyCategory, MarkerShape> = {
   satellite: { size: 12, border: 2, color: SATELLITE_COLOR, diamond: true },
-  moon: { size: 12, border: 2, color: BODY_COLOR, diamond: false },
-  planet: { size: 12, border: 2, color: BODY_COLOR, diamond: false },
-  star: { size: 12, border: 2, color: BODY_COLOR, diamond: false },
+  moon: { size: 18, border: 3, color: MOON_COLOR, diamond: false },
+  planet: { size: 12, border: 2, color: PLANET_COLOR, diamond: false },
+  star: { size: 8, border: 2, color: STAR_COLOR, diamond: false },
   balloon: { size: 12, border: 2, color: BODY_COLOR, diamond: false },
   launch: { size: 12, border: 2, color: BODY_COLOR, diamond: false },
 };
