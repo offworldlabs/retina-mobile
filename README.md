@@ -156,3 +156,22 @@ The app asks for it when live alerts are turned on, when "Use my current locatio
 The sky view asks for the camera only when it opens, to show the sky behind the labels.
 No photo or video is taken, stored or sent.
 Location and the motion sensors are read in the foreground only, while the view is open. Location only places aircraft and the alerted object, is sent in request bodies only and is never stored.
+
+## Sky objects data
+
+The Moon and the planets are computed on the phone with astronomy-engine (MIT licence).
+
+The bright stars come from a list bundled with the app, `src/features/sky/celestial/brightStars.ts`: the 138 IAU-named stars that Wikidata gives a V magnitude of 3.0 or brighter, each with its name, Hipparcos number, J2000 position and V magnitude.
+Five IAU-named stars at V 3.0 or brighter in the IAU catalogue are left out: Toliman sits next to the brighter Rigil Kentaurus, Wikidata has no V magnitude for Alsephina, and it gives Acamar, Tianguan and Aldhanab as fainter than 3.0.
+The names come from the IAU Working Group on Star Names (WGSN), which says its star names are free to use, not subject to copyright and in the public domain (`https://exopla.net/star-names/modern-iau-star-names/`).
+The positions and magnitudes come from Wikidata, whose structured data is released under CC0 1.0 (`https://www.wikidata.org/wiki/Wikidata:Licensing`).
+Both were retrieved on 2026-12-11. The IAU catalogue's own positions and magnitudes only check the Wikidata values and are not shipped.
+
+`scripts/bright-stars.mjs` regenerates the list and prints a cross-check against the IAU catalogue:
+
+```sh
+curl -o IAU-CSN.txt https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt
+node scripts/bright-stars.mjs query IAU-CSN.txt > stars.rq
+curl -o wikidata.json -A 'bright-star-table-builder/1.0' -H 'Accept: application/sparql-results+json' --data-urlencode query@stars.rq https://query.wikidata.org/sparql
+node scripts/bright-stars.mjs build IAU-CSN.txt wikidata.json
+```
