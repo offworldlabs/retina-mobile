@@ -18,12 +18,20 @@ import { type Room } from './arrowAnchor';
 import { CameraBackdrop } from './CameraBackdrop';
 import { objectSpeech, readoutText, summaryText } from './format';
 import { viewportOf } from './geometry';
+import {
+  IdentifyPanel,
+  IdentifyReticle,
+  identifyRows,
+  NOTHING_NEAR,
+  sameRows,
+} from './identify/IdentifyPanel';
+import { identifyCandidates } from './identify/rank';
 import { MarkDetails } from './MarkDetails';
 import { markKey, PILL_BACKGROUND, PILL_TEXT } from './MarkView';
 import { SkyNotes } from './SkyNotes';
 import { SkyOverlay } from './SkyOverlay';
 import { StatusBarScrim } from './StatusBarScrim';
-import type { SkyMark } from './types';
+import type { CameraPointing, SkyMark } from './types';
 import { useCameraAccess } from './useCameraAccess';
 import { useDeviceAttitude } from './useDeviceAttitude';
 import { useManualLook } from './useManualLook';
@@ -41,6 +49,11 @@ const ARROW_CLEARANCE = 48;
 /** How far the arrow's text pill starts below its centre. */
 const ARROW_TEXT_OFFSET = 24;
 const SUMMARY_INTERVAL_MS = 5_000;
+/** How often identify mode's list may change: quick enough to follow the phone, calm enough to read. */
+const IDENTIFY_INTERVAL_MS = 500;
+// After whatever the screen reader is saying, never over it. From iOS 17 a low priority one is
+// also dropped once newer speech has started; Android has a single kind of announcement.
+const POLITE = { queue: true, priority: 'low' } as const;
 const SENSORS_LABEL = 'Use motion sensors';
 const NO_VIEW: ViewSummary = {
   planesInView: 0,
@@ -60,27 +73,33 @@ const LOOKS = [
 ] as const;
 
 /**
- * The value, passed on at once when nothing was passed on in the last 5 s, otherwise once 5 s
- * have passed since the last one. Nothing is pending while inactive or after unmount.
+ * The value, passed on at once when nothing was passed on in the last `intervalMs`, otherwise once
+ * `intervalMs` has passed since the last one. A value `same` as the one shown is not passed on.
+ * Nothing is pending while inactive or after unmount.
  */
-function useThrottled<T>(value: T, active: boolean): T {
+function useThrottled<T>(
+  value: T,
+  active: boolean,
+  intervalMs: number,
+  same: (a: T, b: T) => boolean = Object.is,
+): T {
   const [shown, setShown] = useState(value);
   const shownAt = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!active || value === shown) return;
+    if (!active || same(value, shown)) return;
     const show = () => {
       shownAt.current = Date.now();
       setShown(value);
     };
-    const wait = shownAt.current === null ? 0 : shownAt.current + SUMMARY_INTERVAL_MS - Date.now();
+    const wait = shownAt.current === null ? 0 : shownAt.current + intervalMs - Date.now();
     if (wait <= 0) {
       show();
       return;
     }
     const timer = setTimeout(show, wait);
     return () => clearTimeout(timer);
-  }, [value, shown, active]);
+  }, [value, shown, active, intervalMs, same]);
 
   return shown;
 }
@@ -193,6 +212,42 @@ function LookButtons({ onLook }: { onLook: (azimuth: number, elevation: number) 
 }
 
 /**
+ * Identify mode: the marks near the centre of the view, and the top one, or that there is none,
+ * announced each time it changes. While the pointing streams in, the list shows its first change at
+ * once and then at most one every 500 ms. It is mounted only while identify mode is on, so turning
+ * it on starts from what is near the centre now and announces that.
+ */
+function Identify({
+  marks,
+  pointing,
+  active,
+  onSelect,
+  onLayout,
+}: {
+  marks: readonly SkyMark[];
+  pointing: CameraPointing;
+  active: boolean;
+  onSelect: (mark: SkyMark) => void;
+  onLayout: (event: LayoutChangeEvent) => void;
+}) {
+  const rows = useMemo(() => identifyRows(identifyCandidates(marks, pointing)), [marks, pointing]);
+  const shown = useThrottled(rows, active, IDENTIFY_INTERVAL_MS, sameRows);
+  const top = shown.length === 0 ? null : shown[0];
+  // The key of the top row last announced, null for none near; undefined before the first.
+  const announced = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    const key = top === null ? null : top.key;
+    if (!active || announced.current === key) return;
+    announced.current = key;
+    AccessibilityInfo.announceForAccessibilityWithOptions(
+      top === null ? NOTHING_NEAR : top.label,
+      POLITE,
+    );
+  }, [active, top]);
+  return <IdentifyPanel rows={shown} onSelect={onSelect} onLayout={onLayout} />;
+}
+
+/**
  * The sky view: the camera, the aircraft, the alerted object and the visible satellites labelled
  * over it, and controls.
  */
@@ -226,6 +281,8 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
   const [topHeight, setTopHeight] = useState(0);
   const [bottomHeight, setBottomHeight] = useState(0);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [identifying, setIdentifying] = useState(false);
+  const [panelHeight, setPanelHeight] = useState(0);
 
   const view = useMemo(
     () => (size.width > 0 && size.height > 0 ? viewportOf(size.width, size.height) : null),
@@ -240,26 +297,33 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
   const summaryLine = useThrottled(
     summaryText(summary.planesInView, summary.satellitesInView),
     active,
+    SUMMARY_INTERVAL_MS,
   );
 
-  const everyMark: SkyMark[] = [
-    ...(marks.object ? [marks.object] : []),
-    ...marks.planes,
-    ...bodies.marks,
-  ];
+  // The same array until a mark moves, so identify mode ranks anew only for a new pointing or mark.
+  const everyMark = useMemo<SkyMark[]>(
+    () => [...(marks.object ? [marks.object] : []), ...marks.planes, ...bodies.marks],
+    [marks.object, marks.planes, bodies.marks],
+  );
   const selected =
     selectedKey === null ? null : (everyMark.find((mark) => markKey(mark) === selectedKey) ?? null);
   const select = useCallback((mark: SkyMark) => setSelectedKey(markKey(mark)), []);
   const deselect = useCallback(() => setSelectedKey(null), []);
+  const onPanelLayout = useCallback(
+    (event: LayoutChangeEvent) => setPanelHeight(event.nativeEvent.layout.height),
+    [],
+  );
 
   // The arrow's text hangs below its chevron, so the bottom needs the text's height (two lines at
   // the scaled font size) as well; the other edges only need the chevron's.
   const { fontScale } = useWindowDimensions();
   const arrowTextHeight = Math.ceil(2 * 14 * 1.25 * Math.min(fontScale, 1.6) + 12);
   // The stacks' padding already holds the top and bottom insets, so their heights include them.
+  // The identify panel sits a gap above the bottom stack.
+  const panelRoom = identifying ? panelHeight + spacing.md : 0;
   const room: Room = {
     top: topHeight + ARROW_CLEARANCE,
-    bottom: bottomHeight + ARROW_TEXT_OFFSET + arrowTextHeight + 8,
+    bottom: bottomHeight + panelRoom + ARROW_TEXT_OFFSET + arrowTextHeight + 8,
     left: insets.left + ARROW_CLEARANCE,
     right: insets.right + ARROW_CLEARANCE,
   };
@@ -316,6 +380,7 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
           />
         ) : null}
       </CameraBackdrop>
+      {identifying && view ? <IdentifyReticle view={view} /> : null}
 
       <View
         pointerEvents="box-none"
@@ -384,6 +449,32 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
         ) : null}
       </View>
 
+      {/* Between the two stacks, in the safe area, resting on the bottom one. Read after the top
+          stack and before the controls, as it is seen. */}
+      {identifying ? (
+        <View
+          pointerEvents="box-none"
+          style={{
+            position: 'absolute',
+            top: topHeight + spacing.md,
+            bottom: bottomHeight + spacing.md,
+            left: 0,
+            right: 0,
+            paddingLeft: insets.left + spacing.lg,
+            paddingRight: insets.right + spacing.lg,
+            justifyContent: 'flex-end',
+          }}
+        >
+          <Identify
+            marks={everyMark}
+            pointing={pointing}
+            active={active}
+            onSelect={select}
+            onLayout={onPanelLayout}
+          />
+        </View>
+      ) : null}
+
       <View
         pointerEvents="box-none"
         onLayout={(event) => setBottomHeight(event.nativeEvent.layout.height)}
@@ -402,12 +493,19 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
           <MarkDetails mark={selected} closestRangeM={marks.closestRangeM} onClose={deselect} />
         )}
         {screenReader && !sensorsOn ? <LookButtons onLook={lookBy} /> : null}
-        <View style={{ alignSelf: 'flex-start' }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
           <Button
             label="Passes"
             variant="secondary"
             accessibilityLabel="Satellite passes"
             onPress={() => router.push('/sky-passes')}
+          />
+          <Button
+            label="Identify"
+            variant={identifying ? 'primary' : 'secondary'}
+            accessibilityLabel="Identify a light"
+            accessibilityState={{ selected: identifying }}
+            onPress={() => setIdentifying((on) => !on)}
           />
         </View>
         <SensorsCard on={sensorsOn} missing={missing} onChange={toggleSensors} />

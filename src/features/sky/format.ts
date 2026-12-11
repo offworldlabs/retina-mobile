@@ -94,6 +94,20 @@ export function objectCaption(mark: ObjectMark): string | null {
   return mark.secondsToClosest === null ? null : `closest in ${clock(mark.secondsToClosest)}`;
 }
 
+/** The line under a mark's name, as its pill shows it; null for an object with no closest time. */
+export function markCaption(mark: SkyMark): string | null {
+  switch (mark.kind) {
+    case 'plane':
+      return planeCaption(mark);
+    case 'object':
+      return objectCaption(mark);
+    case 'body':
+      return mark.caption;
+    default:
+      return unknownMark(mark);
+  }
+}
+
 /** What a screen reader says for a mark. */
 export function markLabel(mark: SkyMark): string {
   switch (mark.kind) {

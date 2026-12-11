@@ -90,6 +90,27 @@ const PLANE: PlaneMark = {
   motion: null,
 };
 const SENSORS = 'Use motion sensors';
+// The ISS element set of a CelesTrak GROUP=visual answer.
+const ISS = {
+  OBJECT_NAME: 'ISS (ZARYA)',
+  OBJECT_ID: '1998-067A',
+  EPOCH: '2026-12-10T20:56:53.891808',
+  MEAN_MOTION: 15.49825926,
+  ECCENTRICITY: 0.0007214,
+  INCLINATION: 51.6304,
+  RA_OF_ASC_NODE: 145.6523,
+  ARG_OF_PERICENTER: 116.1012,
+  MEAN_ANOMALY: 244.072,
+  EPHEMERIS_TYPE: 0,
+  CLASSIFICATION_TYPE: 'U',
+  NORAD_CAT_ID: 25544,
+  ELEMENT_SET_NO: 999,
+  REV_AT_EPOCH: 59914,
+  BSTAR: 0.00014332,
+  MEAN_MOTION_DOT: 7.686e-5,
+  MEAN_MOTION_DDOT: 0,
+};
+const ROW = /^sky-identify-(plane|object|body)-/;
 
 const mocks = {
   focused: jest.mocked(useIsFocused),
@@ -113,17 +134,35 @@ const find = (match: (node: { type: string; props: Record<string, any> }) => boo
   root.container.queryAll(match);
 const byId = (id: string) => find((node) => node.props.testID === id);
 const labelled = (label: string) => find((node) => node.props.accessibilityLabel === label);
-const texts = () => {
+const texts = (from: unknown = root.container) => {
   const out: string[] = [];
   const walk = (node: unknown) => {
     if (typeof node === 'string') out.push(node);
     else for (const child of (node as { children: unknown[] }).children) walk(child);
   };
-  walk(root.container);
+  walk(from);
   return out;
 };
 const pointAt = (pointing: CameraPointing) =>
   mocks.attitude.mockReturnValue({ ...READY, pointing });
+/** The ISS during a visible pass, at night over a made-up point in the open South Atlantic. */
+const seeIssPass = () => {
+  mocks.satellites.mockReturnValue({ elements: [ISS], status: 'ready', note: null });
+  mocks.observer.mockReturnValue({
+    status: 'ready',
+    observer: { lat: -37.5, lon: -30.0 },
+    request: jest.fn(),
+  });
+  return jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-10T21:59:10Z'));
+};
+const press = (node: { props: Record<string, any> }) =>
+  act(async () => node.props.onClick({ nativeEvent: {} }));
+/** Presses the identify toggle, which is there once and off. */
+async function turnIdentifyOn() {
+  const toggle = labelled('Identify a light');
+  expect(toggle.map((node) => node.props.accessibilityState)).toEqual([{ selected: false }]);
+  await press(toggle[0]);
+}
 
 const initialMetrics = {
   frame: { x: 0, y: 0, width: 400, height: 800 },
@@ -305,34 +344,7 @@ test('the sky view asks iOS for a light status bar, and leaves the Android one t
 });
 
 test('a visible satellite is a button that speaks its full description, and Passes opens the passes list', async () => {
-  // The ISS element set of a CelesTrak GROUP=visual answer, seen at night from a made-up point in
-  // the open South Atlantic during a visible pass.
-  const iss = {
-    OBJECT_NAME: 'ISS (ZARYA)',
-    OBJECT_ID: '1998-067A',
-    EPOCH: '2026-12-10T20:56:53.891808',
-    MEAN_MOTION: 15.49825926,
-    ECCENTRICITY: 0.0007214,
-    INCLINATION: 51.6304,
-    RA_OF_ASC_NODE: 145.6523,
-    ARG_OF_PERICENTER: 116.1012,
-    MEAN_ANOMALY: 244.072,
-    EPHEMERIS_TYPE: 0,
-    CLASSIFICATION_TYPE: 'U',
-    NORAD_CAT_ID: 25544,
-    ELEMENT_SET_NO: 999,
-    REV_AT_EPOCH: 59914,
-    BSTAR: 0.00014332,
-    MEAN_MOTION_DOT: 7.686e-5,
-    MEAN_MOTION_DDOT: 0,
-  };
-  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-10T21:59:10Z'));
-  mocks.satellites.mockReturnValue({ elements: [iss], status: 'ready', note: null });
-  mocks.observer.mockReturnValue({
-    status: 'ready',
-    observer: { lat: -37.5, lon: -30.0 },
-    request: jest.fn(),
-  });
+  const now = seeIssPass();
   pointAt({ azimuth: 209, elevation: 23.5, roll: 0 });
   await open();
 
@@ -347,5 +359,45 @@ test('a visible satellite is a button that speaks its full description, and Pass
 
   await act(async () => labelled('Satellite passes')[0].props.onClick({ nativeEvent: {} }));
   expect(mockPush).toHaveBeenCalledWith('/sky-passes');
+  now.mockRestore();
+});
+
+test('identify lists the satellite nearest the centre of the view, and its row opens its details', async () => {
+  const now = seeIssPass();
+  pointAt({ azimuth: 209, elevation: 21.5, roll: 0 });
+  await open();
+  await turnIdentifyOn();
+  expect(labelled('Identify a light')[0].props.accessibilityState).toEqual({ selected: true });
+
+  const label = 'Satellite, ISS (ZARYA), 2 degrees from the centre';
+  const rows = find((node) => ROW.test(String(node.props.testID)));
+  expect(rows[0].props).toMatchObject({ accessibilityRole: 'button', accessibilityLabel: label });
+  expect(texts(rows[0])).toEqual([
+    'Satellite',
+    'ISS (ZARYA)',
+    '2° from centre',
+    'Satellite, magnitude 0.6',
+  ]);
+  expect(AccessibilityInfo.announceForAccessibilityWithOptions).toHaveBeenCalledWith(label, {
+    queue: true,
+    priority: 'low',
+  });
+  // A ring 10 degrees round the axis of a 65 degree lens on an 800 point tall view is
+  // 2 x 400 tan 10 / tan 32.5 points across.
+  expect(byId('sky-identify-reticle')[0].props.style.width).toBeCloseTo(221.42, 2);
+
+  await press(rows[0]);
+  expect(texts(byId('sky-details')[0])).toContain('ISS (ZARYA)');
+  now.mockRestore();
+});
+
+test('identify says so when nothing is near the centre of the view', async () => {
+  // Midday for the default observer: no satellite, planet or star is shown.
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-10T10:00:00Z'));
+  pointAt({ azimuth: 90, elevation: 45, roll: 0 });
+  await open();
+  await turnIdentifyOn();
+  expect(texts()).toContain('Nothing near the centre of the view.');
+  expect(find((node) => ROW.test(String(node.props.testID)))).toHaveLength(0);
   now.mockRestore();
 });
