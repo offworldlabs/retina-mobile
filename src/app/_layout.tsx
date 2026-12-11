@@ -66,6 +66,10 @@ export default function RootLayout() {
                     statusBarStyle: Platform.OS === 'ios' ? 'light' : undefined,
                   }}
                 />
+                <Stack.Screen
+                  name="sky-passes"
+                  options={{ headerShown: true, title: 'Satellite passes' }}
+                />
                 {/* Titled here, so the back button reads "Account", then "Anomaly alerts". */}
                 <Stack.Screen
                   name="account/alerts"

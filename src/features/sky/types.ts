@@ -1,3 +1,5 @@
+import type { BodyMark } from './bodies';
+
 /** Where something is in the sky: azimuth in degrees clockwise from true north [0, 360), elevation in degrees above the horizon [-90, 90]. */
 export type SkyDirection = { azimuth: number; elevation: number };
 
@@ -52,4 +54,12 @@ export type ObjectMark = {
   path: SkyDirection[];
 } & SkyDirection;
 
-export type SkyMark = PlaneMark | ObjectMark;
+export type SkyMark = PlaneMark | ObjectMark | BodyMark;
+
+/**
+ * The `default` of a switch over every kind of mark: a kind added later fails to compile there
+ * instead of taking another kind's path.
+ */
+export function unknownMark(mark: never): never {
+  throw new Error(`Unknown sky mark kind: ${String((mark as { kind?: unknown }).kind)}`);
+}

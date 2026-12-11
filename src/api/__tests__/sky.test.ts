@@ -3,6 +3,7 @@ import { fetchAlertPath } from '../anomalyAlerts';
 import { createApiClient } from '../client';
 import { HttpError, InvalidResponseError } from '../errors';
 import { fetchSkyAircraft } from '../sky';
+import { fetchSkySatellites } from '../skyObjects';
 
 jest.mock('expo-constants', () => ({
   __esModule: true,
@@ -116,4 +117,41 @@ test('reads an alert path without its unusable points and lets a 404 through', a
   const error = await fetchAlertPath('alert1', undefined, gone.client).catch((e: unknown) => e);
   expect(error).toBeInstanceOf(HttpError);
   expect(error).toMatchObject({ status: 404 });
+});
+
+test('asks for satellite elements with a bare GET and drops a row whose mean motion is not a number', async () => {
+  const iss = {
+    OBJECT_NAME: 'ISS (ZARYA)',
+    OBJECT_ID: '1998-067A',
+    EPOCH: '2026-12-10T20:56:53.891808',
+    MEAN_MOTION: 15.49825926,
+    ECCENTRICITY: 0.0007214,
+    INCLINATION: 51.6304,
+    RA_OF_ASC_NODE: 145.6523,
+    ARG_OF_PERICENTER: 116.1012,
+    MEAN_ANOMALY: 244.072,
+    EPHEMERIS_TYPE: 0,
+    CLASSIFICATION_TYPE: 'U',
+    NORAD_CAT_ID: 25544,
+    ELEMENT_SET_NO: 999,
+    REV_AT_EPOCH: 59914,
+    BSTAR: 0.00014332,
+    MEAN_MOTION_DOT: 7.686e-5,
+    MEAN_MOTION_DDOT: 0.0,
+  };
+  const { client, requests } = stubbedClient(() =>
+    json({
+      available: true,
+      stale: false,
+      fetched_at: '2026-12-11T08:00:00Z',
+      source: 'CelesTrak',
+      satellites: [iss, { ...iss, NORAD_CAT_ID: 25545, MEAN_MOTION: '15.49825926' }],
+    }),
+  );
+  const answer = await fetchSkySatellites(undefined, client);
+  expect(answer.satellites).toEqual([iss]);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].method).toBe('GET');
+  expect(requests[0].url).toBe('http://api.test/api/auth/me/sky/satellites');
+  expect(await requests[0].text()).toBe('');
 });

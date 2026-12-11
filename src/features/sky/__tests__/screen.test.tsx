@@ -14,6 +14,7 @@ import { useAlertTrack } from '../useAlertTrack';
 import { useCameraAccess } from '../useCameraAccess';
 import { useDeviceAttitude } from '../useDeviceAttitude';
 import { useObserver } from '../useObserver';
+import { useSatellites } from '../useSatellites';
 import { useSkyAircraft } from '../useSkyAircraft';
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
@@ -42,9 +43,10 @@ jest.mock('expo-camera', () => ({
 }));
 // The options the root layout gives each screen.
 const mockOptions: Record<string, Record<string, unknown>> = {};
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useRouter: () => ({ back: jest.fn(), replace: jest.fn(), canGoBack: () => true }),
+  useRouter: () => ({ back: jest.fn(), replace: jest.fn(), push: mockPush, canGoBack: () => true }),
   useIsFocused: jest.fn(),
   Stack: Object.assign(({ children }: { children: unknown }) => children, {
     Screen: (props: { name: string; options?: Record<string, unknown> }) => {
@@ -66,6 +68,7 @@ jest.mock('../useDeviceAttitude', () => ({ useDeviceAttitude: jest.fn() }));
 jest.mock('../useCameraAccess', () => ({ useCameraAccess: jest.fn() }));
 jest.mock('../useSkyAircraft', () => ({ useSkyAircraft: jest.fn() }));
 jest.mock('../useAlertTrack', () => ({ useAlertTrack: jest.fn() }));
+jest.mock('../useSatellites', () => ({ useSatellites: jest.fn() }));
 jest.mock('../objectTrack', () => ({
   objectTrackOf: () => ({
     now: { azimuth: 45, elevation: 30, rangeM: 8000 },
@@ -96,6 +99,7 @@ const mocks = {
   camera: jest.mocked(useCameraAccess),
   aircraft: jest.mocked(useSkyAircraft),
   track: jest.mocked(useAlertTrack),
+  satellites: jest.mocked(useSatellites),
 };
 const READY = {
   sensors: 'ready',
@@ -157,6 +161,7 @@ beforeEach(() => {
     path: [{ t: 1_700_000_000, lat: 10.3, lon: 20.8, alt_m: 9000 }],
     objectId: 'obj-1',
   });
+  mocks.satellites.mockReturnValue({ elements: [], status: 'ready', note: null });
   root = createRoot();
 });
 afterEach(async () => {
@@ -195,23 +200,28 @@ test('the alerted object shows an arrow while it is out of view and a button onc
 
 test('leaving the screen or backgrounding the app turns every hook off', async () => {
   const lastActive = () =>
-    [mocks.observer, mocks.attitude, mocks.camera, mocks.aircraft, mocks.track].map(
-      (hook) => hook.mock.calls[hook.mock.calls.length - 1].slice(-1)[0],
-    );
+    [
+      mocks.observer,
+      mocks.attitude,
+      mocks.camera,
+      mocks.aircraft,
+      mocks.track,
+      mocks.satellites,
+    ].map((hook) => hook.mock.calls[hook.mock.calls.length - 1].slice(-1)[0]);
   await open('a1');
-  expect(lastActive()).toEqual([true, true, true, true, true]);
+  expect(lastActive()).toEqual([true, true, true, true, true, true]);
 
   mocks.focused.mockReturnValue(false);
   await show('a1');
-  expect(lastActive()).toEqual([false, false, false, false, false]);
+  expect(lastActive()).toEqual([false, false, false, false, false, false]);
 
   mocks.focused.mockReturnValue(true);
   await show('a1');
-  expect(lastActive()).toEqual([true, true, true, true, true]);
+  expect(lastActive()).toEqual([true, true, true, true, true, true]);
 
   mocks.foreground.mockReturnValue(false);
   await show('a1');
-  expect(lastActive()).toEqual([false, false, false, false, false]);
+  expect(lastActive()).toEqual([false, false, false, false, false, false]);
 });
 
 test('a camera that is not allowed shows a dark sky and a way to allow it, with the planes still there', async () => {
@@ -292,4 +302,50 @@ test('the sky view asks iOS for a light status bar, and leaves the Android one t
     return mockOptions.sky.statusBarStyle;
   };
   expect([await styleOn('ios'), await styleOn('android')]).toEqual(['light', undefined]);
+});
+
+test('a visible satellite is a button that speaks its full description, and Passes opens the passes list', async () => {
+  // The ISS element set of a CelesTrak GROUP=visual answer, seen at night from a made-up point in
+  // the open South Atlantic during a visible pass.
+  const iss = {
+    OBJECT_NAME: 'ISS (ZARYA)',
+    OBJECT_ID: '1998-067A',
+    EPOCH: '2026-12-10T20:56:53.891808',
+    MEAN_MOTION: 15.49825926,
+    ECCENTRICITY: 0.0007214,
+    INCLINATION: 51.6304,
+    RA_OF_ASC_NODE: 145.6523,
+    ARG_OF_PERICENTER: 116.1012,
+    MEAN_ANOMALY: 244.072,
+    EPHEMERIS_TYPE: 0,
+    CLASSIFICATION_TYPE: 'U',
+    NORAD_CAT_ID: 25544,
+    ELEMENT_SET_NO: 999,
+    REV_AT_EPOCH: 59914,
+    BSTAR: 0.00014332,
+    MEAN_MOTION_DOT: 7.686e-5,
+    MEAN_MOTION_DDOT: 0,
+  };
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-10T21:59:10Z'));
+  mocks.satellites.mockReturnValue({ elements: [iss], status: 'ready', note: null });
+  mocks.observer.mockReturnValue({
+    status: 'ready',
+    observer: { lat: -37.5, lon: -30.0 },
+    request: jest.fn(),
+  });
+  pointAt({ azimuth: 209, elevation: 23.5, roll: 0 });
+  await open();
+
+  const satellite = byId('sky-body-sat-25544');
+  expect(satellite).toHaveLength(1);
+  expect(satellite[0].props.accessibilityRole).toBe('button');
+  expect(satellite[0].props.accessibilityLabel).toBe(
+    'ISS (ZARYA), satellite, south west, 24 degrees up, 948 km away, magnitude 0.6',
+  );
+  expect(texts()).toEqual(expect.arrayContaining(['ISS (ZARYA)', 'Satellite, magnitude 0.6']));
+  expect(texts()).toContain('0 aircraft and 1 satellite in view');
+
+  await act(async () => labelled('Satellite passes')[0].props.onClick({ nativeEvent: {} }));
+  expect(mockPush).toHaveBeenCalledWith('/sky-passes');
+  now.mockRestore();
 });

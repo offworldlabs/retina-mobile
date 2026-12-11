@@ -1978,6 +1978,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/sky/satellites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sky Satellite Elements
+         * @description The element sets of the brightest satellites, from the copy of CelesTrak's list the server keeps.
+         *
+         *     The order is the caller's session first (401 before anything else), then the
+         *     flag, then the per-account rate. Off, the answer is the unavailable one and
+         *     costs the caller no rate, no database read and no upstream request.
+         */
+        get: operations["sky_satellite_elements_api_auth_me_sky_satellites_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -4652,6 +4676,46 @@ export interface components {
             server_time: string;
         };
         /**
+         * SatelliteElements
+         * @description One OMM element set, keyed and typed as CelesTrak's FORMAT=json writes it.
+         */
+        SatelliteElements: {
+            /** Object Name */
+            OBJECT_NAME: string;
+            /** Object Id */
+            OBJECT_ID: string;
+            /** Epoch */
+            EPOCH: string;
+            /** Mean Motion */
+            MEAN_MOTION: number;
+            /** Eccentricity */
+            ECCENTRICITY: number;
+            /** Inclination */
+            INCLINATION: number;
+            /** Ra Of Asc Node */
+            RA_OF_ASC_NODE: number;
+            /** Arg Of Pericenter */
+            ARG_OF_PERICENTER: number;
+            /** Mean Anomaly */
+            MEAN_ANOMALY: number;
+            /** Ephemeris Type */
+            EPHEMERIS_TYPE: number;
+            /** Classification Type */
+            CLASSIFICATION_TYPE: string;
+            /** Norad Cat Id */
+            NORAD_CAT_ID: number;
+            /** Element Set No */
+            ELEMENT_SET_NO: number;
+            /** Rev At Epoch */
+            REV_AT_EPOCH: number;
+            /** Bstar */
+            BSTAR: number;
+            /** Mean Motion Dot */
+            MEAN_MOTION_DOT: number;
+            /** Mean Motion Ddot */
+            MEAN_MOTION_DDOT: number;
+        };
+        /**
          * SignedIn
          * @description What redeeming a sign-in link answers.
          */
@@ -4681,6 +4745,29 @@ export interface components {
             range_m: number;
             /** Visible */
             visible: boolean;
+        };
+        /**
+         * SkySatellitesAnswer
+         * @description What GET /api/auth/me/sky/satellites answers.
+         *
+         *     `fetched_at` is when the stored copy arrived, ISO 8601 UTC to the second with
+         *     a Z, and null whenever `available` is false.
+         */
+        SkySatellitesAnswer: {
+            /** Available */
+            available: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Fetched At */
+            fetched_at: string | null;
+            /**
+             * Source
+             * @default CelesTrak
+             * @constant
+             */
+            source: "CelesTrak";
+            /** Satellites */
+            satellites: components["schemas"]["SatelliteElements"][];
         };
         /**
          * Track
@@ -7406,6 +7493,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+        };
+    };
+    sky_satellite_elements_api_auth_me_sky_satellites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkySatellitesAnswer"];
                 };
             };
         };

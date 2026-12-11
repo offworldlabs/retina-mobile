@@ -5,6 +5,8 @@ import { BackHandler } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 
+import { satelliteGroundPoints } from '@/features/sky/satellites/satelliteMarks';
+
 import { AircraftSheet } from '../AircraftSheet';
 import { basemapStyle } from '../basemap';
 import { feedBoxOf, parseFrame, toFeatureCollection } from '../feed';
@@ -22,6 +24,7 @@ import { MapNote } from '../MapNote';
 import { motionPlan, startGlide, stepGlide, takeFix, type MotionPlan } from '../motion';
 import { nearestFeature } from '../pick';
 import { SkyButton } from '../SkyButton';
+import { satelliteCollection } from '../skyLayers';
 
 const mockRouter = { push: jest.fn() };
 // The navigator's state, wrapped in the root route the way expo-router reports it, and the
@@ -551,6 +554,38 @@ test('Back closes the card open on the map, and is left alone with none open or 
   mockFocus.map = true;
   await act(async () => root.unmount());
   jest.restoreAllMocks();
+});
+
+test('puts each satellite at the point below it, marked visible when it can be seen from the place', () => {
+  // CelesTrak's ISS element set; the expected point is Skyfield 1.55's sub-point for this moment.
+  const iss = {
+    OBJECT_NAME: 'ISS (ZARYA)',
+    OBJECT_ID: '1998-067A',
+    EPOCH: '2026-12-10T20:56:53.891808',
+    MEAN_MOTION: 15.49825926,
+    ECCENTRICITY: 0.0007214,
+    INCLINATION: 51.6304,
+    RA_OF_ASC_NODE: 145.6523,
+    ARG_OF_PERICENTER: 116.1012,
+    MEAN_ANOMALY: 244.072,
+    EPHEMERIS_TYPE: 0,
+    CLASSIFICATION_TYPE: 'U',
+    NORAD_CAT_ID: 25544,
+    ELEMENT_SET_NO: 999,
+    REV_AT_EPOCH: 59914,
+    BSTAR: 0.00014332,
+    MEAN_MOTION_DOT: 7.686e-5,
+    MEAN_MOTION_DDOT: 0,
+  };
+  // A made-up point in the open ocean.
+  const place = { lat: -37.5, lon: -30.0 };
+  const at = new Date('2026-12-10T21:59:10Z');
+  const { features } = satelliteCollection(satelliteGroundPoints([iss], place, at), true);
+  expect(features).toHaveLength(1);
+  const [{ geometry, properties }] = features;
+  expect(properties).toEqual({ id: 'sat-25544', name: 'ISS (ZARYA)', visible: true });
+  expect(Math.abs(geometry.coordinates[0] - -34.9055)).toBeLessThan(0.1);
+  expect(Math.abs(geometry.coordinates[1] - -43.827)).toBeLessThan(0.1);
 });
 
 describe('the entries to the sky view', () => {

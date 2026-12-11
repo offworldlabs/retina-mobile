@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { useAppActive } from '@/features/map/useLiveAircraft';
 
+import type { BodyMark } from './bodies';
 import { arrowHint, project, type ArrowHint } from './geometry';
 import { objectTrackOf } from './objectTrack';
 import { isMoving, movedPlane } from './planeMotion';
@@ -10,6 +11,8 @@ import { useAlertTrack } from './useAlertTrack';
 import { useSkyAircraft } from './useSkyAircraft';
 
 export const MAX_PLANES = 12;
+/** The most satellites drawn at once, brightest first. */
+export const MAX_SATELLITES = 12;
 
 const TICK_MS = 1_000;
 // Planes are carried on to the current time this often (5 Hz) between the answers; no request.
@@ -30,7 +33,7 @@ const nowSeconds = () => Math.floor(nowMillis() / 1000);
  * The current second, renewed every second while `running`. Nothing ticks otherwise, and the first
  * second after a start is read at once, since the stored one is as old as the pause.
  */
-function useNowSeconds(running: boolean): number {
+export function useNowSeconds(running: boolean): number {
   const [clock, setClock] = useState(() => ({ running, nowS: nowSeconds() }));
   let current = clock;
   if (clock.running !== running) {
@@ -149,21 +152,60 @@ export function useSkyMarks(
 }
 
 /**
- * How many planes are on screen and the nearest of those to draw (`planes` is nearest first),
- * whether the object is on screen, and which way to turn when it is not (no hint without an
- * object).
+ * Brighter first: a known magnitude before an unknown one, the smaller magnitude first, and
+ * otherwise the higher one first.
+ */
+function brighterFirst(a: BodyMark, b: BodyMark): number {
+  if (a.magnitude !== null && b.magnitude !== null) {
+    if (a.magnitude < b.magnitude) return -1;
+    if (a.magnitude > b.magnitude) return 1;
+  } else if (a.magnitude !== b.magnitude) {
+    return a.magnitude === null ? 1 : -1;
+  }
+  return b.elevation - a.elevation;
+}
+
+/** The bodies on screen, brightest first, with at most MAX_SATELLITES of the satellites. */
+function bodiesToDraw(inView: BodyMark[]): BodyMark[] {
+  let satellites = 0;
+  return [...inView].sort(brighterFirst).filter((body) => {
+    if (body.category !== 'satellite') return true;
+    satellites += 1;
+    return satellites <= MAX_SATELLITES;
+  });
+}
+
+export type ViewSummary = {
+  planesInView: number;
+  /** The nearest planes on screen, at most MAX_PLANES. */
+  drawn: PlaneMark[];
+  satellitesInView: number;
+  /** The bodies to draw, brightest first within each category. */
+  bodies: BodyMark[];
+  objectInView: boolean;
+  hint: ArrowHint | null;
+};
+
+/**
+ * How many planes and satellites are on screen, the nearest planes (`planes` is nearest first) and
+ * the brightest bodies of those to draw, whether the object is on screen, and which way to turn
+ * when it is not (no hint without an object).
  */
 export function summariseView(
   planes: PlaneMark[],
   object: ObjectMark | null,
+  bodies: readonly BodyMark[],
   pointing: CameraPointing,
   view: Viewport,
-): { planesInView: number; drawn: PlaneMark[]; objectInView: boolean; hint: ArrowHint | null } {
+): ViewSummary {
   const inView = planes.filter((plane) => project(plane, pointing, view).inView);
+  const bodiesInView = bodies.filter((body) => project(body, pointing, view).inView);
   const objectInView = object !== null && project(object, pointing, view).inView;
   return {
     planesInView: inView.length,
     drawn: inView.slice(0, MAX_PLANES),
+    satellitesInView: bodiesInView.filter((body) => body.category === 'satellite').length,
+    bodies: bodiesToDraw(bodiesInView),
     objectInView,
     hint: object !== null && !objectInView ? arrowHint(object, pointing) : null,
   };

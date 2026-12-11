@@ -151,3 +151,8 @@ export {
   type SearchAircraft,
 } from './aircraft';
 export { fetchSkyAircraft, type SkyAircraft, type SkyAircraftAnswer } from './sky';
+export {
+  fetchSkySatellites,
+  type SkySatelliteElements,
+  type SkySatellitesAnswer,
+} from './skyObjects';

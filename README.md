@@ -159,6 +159,8 @@ Location and the motion sensors are read in the foreground only, while the view 
 
 ## Sky objects data
 
+Satellite positions are computed on the phone with satellite.js from CelesTrak's GP element sets (`https://celestrak.org`), which the RETINA server fetches and caches within CelesTrak's usage policy.
+
 The Moon and the planets are computed on the phone with astronomy-engine (MIT licence).
 
 The bright stars come from a list bundled with the app, `src/features/sky/celestial/brightStars.ts`: the 138 IAU-named stars that Wikidata gives a V magnitude of 3.0 or brighter, each with its name, Hipparcos number, J2000 position and V magnitude.

@@ -3373,6 +3373,28 @@
         }
       }
     },
+    "/api/auth/me/sky/satellites": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sky Satellite Elements",
+        "description": "The element sets of the brightest satellites, from the copy of CelesTrak's list the server keeps.\n\nThe order is the caller's session first (401 before anything else), then the\nflag, then the per-account rate. Off, the answer is the unavailable one and\ncosts the caller no rate, no database read and no upstream request.",
+        "operationId": "sky_satellite_elements_api_auth_me_sky_satellites_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkySatellitesAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -10598,6 +10620,100 @@
         ],
         "title": "RegisterResponse"
       },
+      "SatelliteElements": {
+        "properties": {
+          "OBJECT_NAME": {
+            "type": "string",
+            "title": "Object Name"
+          },
+          "OBJECT_ID": {
+            "type": "string",
+            "title": "Object Id"
+          },
+          "EPOCH": {
+            "type": "string",
+            "title": "Epoch"
+          },
+          "MEAN_MOTION": {
+            "type": "number",
+            "title": "Mean Motion"
+          },
+          "ECCENTRICITY": {
+            "type": "number",
+            "title": "Eccentricity"
+          },
+          "INCLINATION": {
+            "type": "number",
+            "title": "Inclination"
+          },
+          "RA_OF_ASC_NODE": {
+            "type": "number",
+            "title": "Ra Of Asc Node"
+          },
+          "ARG_OF_PERICENTER": {
+            "type": "number",
+            "title": "Arg Of Pericenter"
+          },
+          "MEAN_ANOMALY": {
+            "type": "number",
+            "title": "Mean Anomaly"
+          },
+          "EPHEMERIS_TYPE": {
+            "type": "integer",
+            "title": "Ephemeris Type"
+          },
+          "CLASSIFICATION_TYPE": {
+            "type": "string",
+            "title": "Classification Type"
+          },
+          "NORAD_CAT_ID": {
+            "type": "integer",
+            "title": "Norad Cat Id"
+          },
+          "ELEMENT_SET_NO": {
+            "type": "integer",
+            "title": "Element Set No"
+          },
+          "REV_AT_EPOCH": {
+            "type": "integer",
+            "title": "Rev At Epoch"
+          },
+          "BSTAR": {
+            "type": "number",
+            "title": "Bstar"
+          },
+          "MEAN_MOTION_DOT": {
+            "type": "number",
+            "title": "Mean Motion Dot"
+          },
+          "MEAN_MOTION_DDOT": {
+            "type": "number",
+            "title": "Mean Motion Ddot"
+          }
+        },
+        "type": "object",
+        "required": [
+          "OBJECT_NAME",
+          "OBJECT_ID",
+          "EPOCH",
+          "MEAN_MOTION",
+          "ECCENTRICITY",
+          "INCLINATION",
+          "RA_OF_ASC_NODE",
+          "ARG_OF_PERICENTER",
+          "MEAN_ANOMALY",
+          "EPHEMERIS_TYPE",
+          "CLASSIFICATION_TYPE",
+          "NORAD_CAT_ID",
+          "ELEMENT_SET_NO",
+          "REV_AT_EPOCH",
+          "BSTAR",
+          "MEAN_MOTION_DOT",
+          "MEAN_MOTION_DDOT"
+        ],
+        "title": "SatelliteElements",
+        "description": "One OMM element set, keyed and typed as CelesTrak's FORMAT=json writes it."
+      },
       "SignedIn": {
         "properties": {
           "user": {
@@ -10651,6 +10767,51 @@
         ],
         "title": "SkyPosition",
         "description": "Where to look for the object at `t`, from the account's location."
+      },
+      "SkySatellitesAnswer": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "source": {
+            "type": "string",
+            "const": "CelesTrak",
+            "title": "Source",
+            "default": "CelesTrak"
+          },
+          "satellites": {
+            "items": {
+              "$ref": "#/components/schemas/SatelliteElements"
+            },
+            "type": "array",
+            "title": "Satellites"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "stale",
+          "fetched_at",
+          "satellites"
+        ],
+        "title": "SkySatellitesAnswer",
+        "description": "What GET /api/auth/me/sky/satellites answers.\n\n`fetched_at` is when the stored copy arrived, ISO 8601 UTC to the second with\na Z, and null whenever `available` is false."
       },
       "Track": {
         "properties": {

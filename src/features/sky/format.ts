@@ -1,4 +1,10 @@
-import type { ObjectMark, PlaneMark, SkyDirection, SkyMark } from './types';
+import {
+  unknownMark,
+  type ObjectMark,
+  type PlaneMark,
+  type SkyDirection,
+  type SkyMark,
+} from './types';
 
 export type CompassAbbr = 'N' | 'NE' | 'E' | 'SE' | 'S' | 'SW' | 'W' | 'NW';
 
@@ -88,8 +94,18 @@ export function objectCaption(mark: ObjectMark): string | null {
   return mark.secondsToClosest === null ? null : `closest in ${clock(mark.secondsToClosest)}`;
 }
 
+/** What a screen reader says for a mark. */
 export function markLabel(mark: SkyMark): string {
-  return mark.kind === 'plane' ? planeLabel(mark) : objectLabel(mark);
+  switch (mark.kind) {
+    case 'plane':
+      return planeLabel(mark);
+    case 'object':
+      return objectLabel(mark);
+    case 'body':
+      return mark.speech;
+    default:
+      return unknownMark(mark);
+  }
 }
 
 export function objectSpeech(object: SkyDirection | null, hintText: string | null): string {
@@ -100,24 +116,40 @@ export function objectSpeech(object: SkyDirection | null, hintText: string | nul
   return hintText === null ? spoken : `${spoken} ${hintText}`;
 }
 
-export function summaryText(count: number): string {
-  return `${count} aircraft in view`;
+/** How many aircraft, and satellites when there are any, are on screen. */
+export function summaryText(aircraft: number, satellites = 0): string {
+  if (satellites === 0) return `${aircraft} aircraft in view`;
+  const noun = satellites === 1 ? 'satellite' : 'satellites';
+  return `${aircraft} aircraft and ${satellites} ${noun} in view`;
 }
 
 export function detailRows(
   mark: SkyMark,
   closestRangeM: number | null,
 ): { label: string; value: string }[] {
-  if (mark.kind === 'plane') {
-    return [
-      {
-        label: 'Altitude',
-        value: mark.altitudeM === null ? 'unknown' : roundedAltitude(mark.altitudeM),
-      },
-      { label: 'Distance', value: distanceText(mark.rangeM) },
-      { label: 'Direction', value: compassWord(mark.azimuth) },
-    ];
+  switch (mark.kind) {
+    case 'plane':
+      return [
+        {
+          label: 'Altitude',
+          value: mark.altitudeM === null ? 'unknown' : roundedAltitude(mark.altitudeM),
+        },
+        { label: 'Distance', value: distanceText(mark.rangeM) },
+        { label: 'Direction', value: compassWord(mark.azimuth) },
+      ];
+    case 'object':
+      return objectRows(mark, closestRangeM);
+    case 'body':
+      return [...mark.details];
+    default:
+      return unknownMark(mark);
   }
+}
+
+function objectRows(
+  mark: ObjectMark,
+  closestRangeM: number | null,
+): { label: string; value: string }[] {
   const rows: { label: string; value: string }[] = [];
   if (mark.secondsToClosest !== null) {
     rows.push({ label: 'Time to closest approach', value: minutesSeconds(mark.secondsToClosest) });
@@ -133,5 +165,14 @@ export function detailRows(
 }
 
 export function detailTitle(mark: SkyMark): string {
-  return mark.kind === 'plane' ? planeName(mark) : 'Alerted object';
+  switch (mark.kind) {
+    case 'plane':
+      return planeName(mark);
+    case 'object':
+      return 'Alerted object';
+    case 'body':
+      return mark.name;
+    default:
+      return unknownMark(mark);
+  }
 }

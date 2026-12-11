@@ -1,4 +1,5 @@
 /// <reference types="jest" />
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { act, createElement, useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -8,6 +9,7 @@ import type { Observer } from '../types';
 import { useAlertTrack, type AlertTrackState } from '../useAlertTrack';
 import { useObserver } from '../useObserver';
 import { useSkyAircraft, type SkyAircraftState } from '../useSkyAircraft';
+import { useSkyBodies, type SkyBodies } from '../useSkyBodies';
 import { useSkyMarks, type SkyMarks } from '../useSkyMarks';
 
 jest.mock('expo-constants', () => ({
@@ -39,6 +41,7 @@ const stop = jest.fn();
 const view = {} as {
   sky: SkyAircraftState;
   marks: SkyMarks;
+  bodies: SkyBodies;
   track: AlertTrackState;
   where: ReturnType<typeof useObserver>;
 };
@@ -71,6 +74,11 @@ function Sky(props: { observer: Observer | null; active: boolean }) {
 function Marks(props: { observer: Observer | null; active: boolean }) {
   const state = useSkyMarks(props.observer, props.active, null);
   useEffect(() => void (view.marks = state));
+  return null;
+}
+function Bodies(props: { observer: Observer | null; active: boolean }) {
+  const state = useSkyBodies(props.observer, props.active);
+  useEffect(() => void (view.bodies = state));
   return null;
 }
 function Track(props: { alertId: string | null; active: boolean }) {
@@ -400,4 +408,51 @@ test('stops watching the place when it is closed, even if the watch had not star
   await show(createElement(Where, { active: false }));
   await act(async () => late.resolve({ remove: lateStop }));
   expect(lateStop).toHaveBeenCalledTimes(1);
+});
+
+test('places the ISS where Skyfield puts it during a visible pass, from the element sets the server sends', async () => {
+  // Skyfield 1.55 sees it at azimuth 208.9785, elevation 23.5642 from this made-up point in the
+  // open South Atlantic, with the Sun at -8.3 deg.
+  jest.setSystemTime(new Date('2026-12-10T21:59:10Z'));
+  const iss = {
+    OBJECT_NAME: 'ISS (ZARYA)',
+    OBJECT_ID: '1998-067A',
+    EPOCH: '2026-12-10T20:56:53.891808',
+    MEAN_MOTION: 15.49825926,
+    ECCENTRICITY: 0.0007214,
+    INCLINATION: 51.6304,
+    RA_OF_ASC_NODE: 145.6523,
+    ARG_OF_PERICENTER: 116.1012,
+    MEAN_ANOMALY: 244.072,
+    EPHEMERIS_TYPE: 0,
+    CLASSIFICATION_TYPE: 'U',
+    NORAD_CAT_ID: 25544,
+    ELEMENT_SET_NO: 999,
+    REV_AT_EPOCH: 59914,
+    BSTAR: 0.00014332,
+    MEAN_MOTION_DOT: 7.686e-5,
+    MEAN_MOTION_DDOT: 0.0,
+  };
+  const fetchedAt = '2026-12-10T21:00:00Z';
+  serve(() =>
+    json({
+      available: true,
+      stale: false,
+      fetched_at: fetchedAt,
+      source: 'CelesTrak',
+      satellites: [iss],
+    }),
+  );
+  const observer = { lat: -37.5, lon: -30.0 };
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer, active: true }),
+    ),
+  );
+  await settle();
+  expect(view.bodies.marks.map((mark) => mark.id)).toEqual(['sat-25544']);
+  expect(Math.abs(view.bodies.marks[0].azimuth - 208.9785)).toBeLessThanOrEqual(0.1);
+  expect(Math.abs(view.bodies.marks[0].elevation - 23.5642)).toBeLessThanOrEqual(0.1);
 });

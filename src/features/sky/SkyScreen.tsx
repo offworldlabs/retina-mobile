@@ -29,7 +29,8 @@ import { useDeviceAttitude } from './useDeviceAttitude';
 import { useManualLook } from './useManualLook';
 import { useObserver } from './useObserver';
 import { useScreenReader } from './useScreenReader';
-import { summariseView, useSkyMarks } from './useSkyMarks';
+import { useSkyBodies } from './useSkyBodies';
+import { summariseView, useSkyMarks, type ViewSummary } from './useSkyMarks';
 
 export type SkyScreenProps = { alertId: string | null };
 
@@ -41,7 +42,14 @@ const ARROW_CLEARANCE = 48;
 const ARROW_TEXT_OFFSET = 24;
 const SUMMARY_INTERVAL_MS = 5_000;
 const SENSORS_LABEL = 'Use motion sensors';
-const NO_VIEW = { planesInView: 0, drawn: [], objectInView: false, hint: null };
+const NO_VIEW: ViewSummary = {
+  planesInView: 0,
+  drawn: [],
+  satellitesInView: 0,
+  bodies: [],
+  objectInView: false,
+  hint: null,
+};
 /** How far one press of a look button turns the manual view. */
 const LOOK_STEP = 15;
 const LOOKS = [
@@ -184,13 +192,17 @@ function LookButtons({ onLook }: { onLook: (azimuth: number, elevation: number) 
   );
 }
 
-/** The sky view: the camera, the aircraft and the alerted object labelled over it, and controls. */
+/**
+ * The sky view: the camera, the aircraft, the alerted object and the visible satellites labelled
+ * over it, and controls.
+ */
 export function SkyScreen({ alertId }: SkyScreenProps) {
   const router = useRouter();
   const { spacing, radius } = useTheme();
   const insets = useSafeAreaInsets();
 
-  // Leaving the screen or backgrounding the app stops the sensors, the location and the polling.
+  // Leaving the screen or backgrounding the app stops the sensors, the location, the polling and
+  // the satellites' clock.
   const focused = useIsFocused();
   const foreground = useAppActive();
   const active = focused && foreground;
@@ -201,6 +213,7 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
   const manual = useManualLook();
   const screenReader = useScreenReader();
   const marks = useSkyMarks(place.observer, active, alertId);
+  const bodies = useSkyBodies(place.observer, active);
 
   // The user's choice, once made, replaces the default: on when the sensors work and no screen
   // reader is on, since dragging is the way to look around with one.
@@ -219,12 +232,21 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
     [size],
   );
   const summary = useMemo(
-    () => (view ? summariseView(marks.planes, marks.object, pointing, view) : NO_VIEW),
-    [view, marks.planes, marks.object, pointing],
+    () =>
+      view ? summariseView(marks.planes, marks.object, bodies.marks, pointing, view) : NO_VIEW,
+    [view, marks.planes, marks.object, bodies.marks, pointing],
   );
-  const planesInView = useThrottled(summary.planesInView, active);
+  // One throttle for both counts, so the live region speaks at most once in 5 s.
+  const summaryLine = useThrottled(
+    summaryText(summary.planesInView, summary.satellitesInView),
+    active,
+  );
 
-  const everyMark: SkyMark[] = marks.object ? [marks.object, ...marks.planes] : marks.planes;
+  const everyMark: SkyMark[] = [
+    ...(marks.object ? [marks.object] : []),
+    ...marks.planes,
+    ...bodies.marks,
+  ];
   const selected =
     selectedKey === null ? null : (everyMark.find((mark) => markKey(mark) === selectedKey) ?? null);
   const select = useCallback((mark: SkyMark) => setSelectedKey(markKey(mark)), []);
@@ -285,6 +307,7 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
             pointing={pointing}
             planes={summary.drawn}
             object={marks.object}
+            bodies={summary.bodies}
             hint={summary.hint}
             selectedId={selected === null ? null : selectedKey}
             onSelect={select}
@@ -338,9 +361,10 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
           />
         </View>
         <PillText testID="sky-readout" text={readoutText(pointing)} />
-        <PillText testID="sky-summary" text={summaryText(planesInView)} liveRegion="polite" />
+        <PillText testID="sky-summary" text={summaryLine} liveRegion="polite" />
         <SkyNotes
           planesNote={marks.planesNote}
+          bodyNotes={bodies.notes}
           objectNote={marks.objectNote}
           location={place.status}
           onRequestLocation={() => void place.request()}
@@ -378,6 +402,14 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
           <MarkDetails mark={selected} closestRangeM={marks.closestRangeM} onClose={deselect} />
         )}
         {screenReader && !sensorsOn ? <LookButtons onLook={lookBy} /> : null}
+        <View style={{ alignSelf: 'flex-start' }}>
+          <Button
+            label="Passes"
+            variant="secondary"
+            accessibilityLabel="Satellite passes"
+            onPress={() => router.push('/sky-passes')}
+          />
+        </View>
         <SensorsCard on={sensorsOn} missing={missing} onChange={toggleSensors} />
       </View>
     </View>
