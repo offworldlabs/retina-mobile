@@ -69,6 +69,12 @@ jest.mock('../useCameraAccess', () => ({ useCameraAccess: jest.fn() }));
 jest.mock('../useSkyAircraft', () => ({ useSkyAircraft: jest.fn() }));
 jest.mock('../useAlertTrack', () => ({ useAlertTrack: jest.fn() }));
 jest.mock('../useSatellites', () => ({ useSatellites: jest.fn() }));
+jest.mock('../balloons/useBalloons', () => ({
+  useBalloons: () => ({ balloons: [], attribution: null, status: 'idle', note: null }),
+}));
+jest.mock('../launches/useLaunches', () => ({
+  useLaunches: () => ({ launches: [], status: 'idle', note: null }),
+}));
 jest.mock('../objectTrack', () => ({
   objectTrackOf: () => ({
     now: { azimuth: 45, elevation: 30, rangeM: 8000 },
