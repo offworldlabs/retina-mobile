@@ -3395,6 +3395,50 @@
         }
       }
     },
+    "/api/auth/me/sky/balloons": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sky Balloons Near",
+        "description": "The live weather balloons near the place in the body, nearest first.\n\nThe order is the caller's session first (401 before anything else), then the\nflag, then the per-account rate, then the body. Off, the answer is the\nunavailable one and costs the caller no rate and no body read. The place is\nonly used for the distance: nothing here stores, logs or sends it.",
+        "operationId": "sky_balloons_near_api_auth_me_sky_balloons_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkyBalloonsAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/me/sky/launches": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sky Upcoming Launches",
+        "description": "The upcoming rocket launches from an hour ago to a week ahead, from the copy of Launch Library 2's schedule the server keeps.\n\nThe order is the caller's session first (401 before anything else), then the\nflag, then the per-account rate. Off, the answer is the unavailable one and\ncosts the caller no rate, no database read and no upstream request.",
+        "operationId": "sky_upcoming_launches_api_auth_me_sky_launches_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkyLaunchesAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -8490,6 +8534,88 @@
         ],
         "title": "ArchiveViewport"
       },
+      "Balloon": {
+        "properties": {
+          "serial": {
+            "type": "string",
+            "title": "Serial"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "lat": {
+            "type": "number",
+            "title": "Lat"
+          },
+          "lon": {
+            "type": "number",
+            "title": "Lon"
+          },
+          "alt_m": {
+            "type": "number",
+            "title": "Alt M"
+          },
+          "vel_v_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vel V Ms"
+          },
+          "vel_h_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vel H Ms"
+          },
+          "heading_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Deg"
+          },
+          "time": {
+            "type": "string",
+            "title": "Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "serial",
+          "type",
+          "lat",
+          "lon",
+          "alt_m",
+          "vel_v_ms",
+          "vel_h_ms",
+          "heading_deg",
+          "time"
+        ],
+        "title": "Balloon",
+        "description": "One live sonde's latest frame; `time` is the frame's GPS time, ISO 8601 UTC with a Z."
+      },
       "BulkDetectionRequest": {
         "properties": {
           "nodes": {
@@ -9351,6 +9477,108 @@
           "message"
         ],
         "title": "KeyedRefusalDetail"
+      },
+      "Launch": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "net": {
+            "type": "string",
+            "title": "Net"
+          },
+          "net_precision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Net Precision"
+          },
+          "window_start": {
+            "type": "string",
+            "title": "Window Start"
+          },
+          "window_end": {
+            "type": "string",
+            "title": "Window End"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "pad_name": {
+            "type": "string",
+            "title": "Pad Name"
+          },
+          "pad_lat": {
+            "type": "number",
+            "title": "Pad Lat"
+          },
+          "pad_lon": {
+            "type": "number",
+            "title": "Pad Lon"
+          },
+          "location_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location Name"
+          },
+          "rocket": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rocket"
+          },
+          "mission_orbit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mission Orbit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "net",
+          "net_precision",
+          "window_start",
+          "window_end",
+          "status",
+          "pad_name",
+          "pad_lat",
+          "pad_lon",
+          "location_name",
+          "rocket",
+          "mission_orbit"
+        ],
+        "title": "Launch",
+        "description": "One upcoming launch as the app is given it.\n\nTimes are ISO 8601 UTC to the second with a Z. `status` is Launch Library 2's\nabbreviation (\"Go\", \"TBC\", \"TBD\", \"Success\"). `rocket` is the launcher's full\nname, `mission_orbit` the target orbit's name; either is null when the\nanswer has none, and so is `location_name`.\n\n`net_precision` is Launch Library 2's name for how exact `net` is, as given:\n\"Second\", \"Minute\", \"Hour\", \"Day\", \"Month\", \"Quarter 1\" to \"Quarter 4\",\n\"Year\" and others. Only \"Second\" and \"Minute\" make `net` the launch time;\nwith any other name `net` is a placeholder inside that span, and null means\nthe answer gave no precision, so `net` is not known to be exact either."
       },
       "LiveAircraft": {
         "properties": {
@@ -10733,6 +10961,95 @@
         ],
         "title": "SignedIn",
         "description": "What redeeming a sign-in link answers."
+      },
+      "SkyBalloonsAnswer": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "attribution": {
+            "type": "string",
+            "title": "Attribution"
+          },
+          "balloons": {
+            "items": {
+              "$ref": "#/components/schemas/Balloon"
+            },
+            "type": "array",
+            "title": "Balloons"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "stale",
+          "fetched_at",
+          "attribution",
+          "balloons"
+        ],
+        "title": "SkyBalloonsAnswer",
+        "description": "What POST /api/auth/me/sky/balloons answers.\n\n`fetched_at` is when the last batch arrived, ISO 8601 UTC with a Z, or null\nwhen none has in the last SKY_BALLOONS_LIVE_S, after the connection closed\nfor being idle, or after a reset. `balloons` are nearest first."
+      },
+      "SkyLaunchesAnswer": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "stale": {
+            "type": "boolean",
+            "title": "Stale"
+          },
+          "fetched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fetched At"
+          },
+          "source": {
+            "type": "string",
+            "const": "Launch Library 2 (The Space Devs)",
+            "title": "Source",
+            "default": "Launch Library 2 (The Space Devs)"
+          },
+          "launches": {
+            "items": {
+              "$ref": "#/components/schemas/Launch"
+            },
+            "type": "array",
+            "title": "Launches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "stale",
+          "fetched_at",
+          "launches"
+        ],
+        "title": "SkyLaunchesAnswer",
+        "description": "What GET /api/auth/me/sky/launches answers.\n\n`fetched_at` is when the stored copy arrived, ISO 8601 UTC to the second with\na Z, and null whenever `available` is false. `launches` are sorted by NET,\nthen id."
       },
       "SkyPosition": {
         "properties": {

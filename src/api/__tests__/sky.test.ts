@@ -3,7 +3,7 @@ import { fetchAlertPath } from '../anomalyAlerts';
 import { createApiClient } from '../client';
 import { HttpError, InvalidResponseError } from '../errors';
 import { fetchSkyAircraft } from '../sky';
-import { fetchSkySatellites } from '../skyObjects';
+import { fetchSkyBalloons, fetchSkyLaunches, fetchSkySatellites } from '../skyObjects';
 
 jest.mock('expo-constants', () => ({
   __esModule: true,
@@ -153,5 +153,69 @@ test('asks for satellite elements with a bare GET and drops a row whose mean mot
   expect(requests).toHaveLength(1);
   expect(requests[0].method).toBe('GET');
   expect(requests[0].url).toBe('http://api.test/api/auth/me/sky/satellites');
+  expect(await requests[0].text()).toBe('');
+});
+
+test('posts the place in the body only and drops a balloon whose altitude is not a number', async () => {
+  // A made-up place and serial.
+  const sonde = {
+    serial: 'T1234567',
+    type: 'RS41',
+    lat: -37.6,
+    lon: -30.1,
+    alt_m: 12345.6,
+    vel_v_ms: -5.2,
+    vel_h_ms: 11.4,
+    heading_deg: 270,
+    time: '2026-12-11T08:00:00Z',
+  };
+  const { client, requests } = stubbedClient(() =>
+    json({
+      available: true,
+      stale: false,
+      fetched_at: '2026-12-11T08:00:05Z',
+      attribution: 'Radiosonde data from SondeHub, CC BY-SA 2.0',
+      balloons: [sonde, { ...sonde, serial: 'T7654321', alt_m: '12345.6' }],
+    }),
+  );
+  const answer = await fetchSkyBalloons({ lat: -37.5, lon: -30.0 }, undefined, client);
+  expect(answer.balloons).toEqual([sonde]);
+  expect(answer.attribution).toBe('Radiosonde data from SondeHub, CC BY-SA 2.0');
+  expect(requests[0].method).toBe('POST');
+  expect(requests[0].url).toBe('http://api.test/api/auth/me/sky/balloons');
+  expect(await requests[0].json()).toEqual({ lat: -37.5, lon: -30.0 });
+});
+
+test('asks for launches with a bare GET and keeps a row without a net precision as not exact', async () => {
+  // Made-up launches and pads.
+  const launch = {
+    id: 'demo-1',
+    name: 'Test Rocket | Demo 1',
+    net: '2026-12-20T10:00:00Z',
+    net_precision: 'Minute',
+    window_start: '2026-12-20T10:00:00Z',
+    window_end: '2026-12-20T11:00:00Z',
+    status: 'Go',
+    pad_name: 'Demo Pad 1',
+    pad_lat: 10.5,
+    pad_lon: -20.25,
+    location_name: null,
+    rocket: 'Test Rocket',
+    mission_orbit: null,
+  };
+  const { net_precision: _omitted, ...withoutPrecision } = launch;
+  const { client, requests } = stubbedClient(() =>
+    json({
+      available: true,
+      stale: false,
+      fetched_at: '2026-12-11T08:00:00Z',
+      source: 'Launch Library 2 (The Space Devs)',
+      launches: [launch, { ...withoutPrecision, id: 'demo-2' }],
+    }),
+  );
+  const answer = await fetchSkyLaunches(undefined, client);
+  expect(answer.launches).toEqual([launch, { ...launch, id: 'demo-2', net_precision: null }]);
+  expect(requests[0].method).toBe('GET');
+  expect(requests[0].url).toBe('http://api.test/api/auth/me/sky/launches');
   expect(await requests[0].text()).toBe('');
 });

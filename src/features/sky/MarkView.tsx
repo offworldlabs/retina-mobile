@@ -22,7 +22,10 @@ const MOON_COLOR = '#fef9c3';
 const PLANET_COLOR = '#ff9e7a';
 // Blue-white, 16.0:1 (white plane 11.1); the size tells a star from a plane.
 const STAR_COLOR = '#e0e7ff';
-const BODY_COLOR = '#e2e8f0';
+// Light green for a weather balloon, 14.0:1, clear of the cyan satellite and the amber object.
+const BALLOON_COLOR = '#86efac';
+// Light magenta for a rocket launch, 11.2:1, apart from the coral planet and the blue-white star.
+const LAUNCH_COLOR = '#f0abfc';
 const RING_FILL = 'rgba(5, 11, 24, 0.35)';
 
 /** The smallest touch target, centred on the mark's point. */
@@ -36,15 +39,15 @@ type MarkerShape = { size: number; border: number; color: string; diamond: boole
 // A satellite is a diamond, so it reads apart from the round plane and object rings by shape as
 // well as colour; its 12-point side spans 17 points corner to corner. The Moon is the largest body
 // ring and still smaller than the object's, a planet is between, and a star is the smallest ring,
-// so a sky full of stars stays behind the rest. Balloons and launches share a plain ring until
-// their own marker is drawn.
+// so a sky full of stars stays behind the rest. A balloon is a planet-sized ring in its own green,
+// and a launch is a larger ring in magenta, so it stands out from the other bodies.
 const BODY_MARKERS: Record<BodyCategory, MarkerShape> = {
   satellite: { size: 12, border: 2, color: SATELLITE_COLOR, diamond: true },
   moon: { size: 18, border: 3, color: MOON_COLOR, diamond: false },
   planet: { size: 12, border: 2, color: PLANET_COLOR, diamond: false },
   star: { size: 8, border: 2, color: STAR_COLOR, diamond: false },
-  balloon: { size: 12, border: 2, color: BODY_COLOR, diamond: false },
-  launch: { size: 12, border: 2, color: BODY_COLOR, diamond: false },
+  balloon: { size: 12, border: 2, color: BALLOON_COLOR, diamond: false },
+  launch: { size: 14, border: 3, color: LAUNCH_COLOR, diamond: false },
 };
 
 // The text box next to the marker. Its drawn size is the estimate below, so the box that the

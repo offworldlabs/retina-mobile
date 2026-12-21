@@ -3,13 +3,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement, Fragment, type ReactElement } from 'react';
 import { BackHandler } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { createRoot } from 'test-renderer';
+import { createRoot, type TestNode } from 'test-renderer';
 
+import type { SkyLaunch } from '@/api';
 import { satelliteGroundPoints } from '@/features/sky/satellites/satelliteMarks';
 
 import { AircraftSheet } from '../AircraftSheet';
 import { basemapStyle } from '../basemap';
 import { feedBoxOf, parseFrame, toFeatureCollection } from '../feed';
+import { LaunchSheet } from '../LaunchSheet';
 import { createAircraftIdentity } from '../identity';
 import { LiveMap } from '../LiveMap';
 import {
@@ -24,7 +26,12 @@ import { MapNote } from '../MapNote';
 import { motionPlan, startGlide, stepGlide, takeFix, type MotionPlan } from '../motion';
 import { nearestFeature } from '../pick';
 import { SkyButton } from '../SkyButton';
-import { satelliteCollection } from '../skyLayers';
+import {
+  balloonCollection,
+  launchPadCollection,
+  launchPadsOnMap,
+  satelliteCollection,
+} from '../skyLayers';
 
 const mockRouter = { push: jest.fn() };
 // The navigator's state, wrapped in the root route the way expo-router reports it, and the
@@ -586,6 +593,94 @@ test('puts each satellite at the point below it, marked visible when it can be s
   expect(properties).toEqual({ id: 'sat-25544', name: 'ISS (ZARYA)', visible: true });
   expect(Math.abs(geometry.coordinates[0] - -34.9055)).toBeLessThan(0.1);
   expect(Math.abs(geometry.coordinates[1] - -43.827)).toBeLessThan(0.1);
+});
+
+/** A made-up launch from a made-up pad. */
+const launchFrom = (
+  id: string,
+  pad: string,
+  at: [number, number],
+  net: string,
+  precision: string,
+) =>
+  ({
+    id,
+    name: `Made-up flight ${id}`,
+    net,
+    net_precision: precision,
+    window_start: net,
+    window_end: net,
+    status: 'Go',
+    pad_name: pad,
+    pad_lat: at[0],
+    pad_lon: at[1],
+    location_name: 'Made-up Spaceport',
+    rocket: null,
+    mission_orbit: null,
+  }) satisfies SkyLaunch;
+
+test('marks each weather balloon where it reported and only the launch pads within 1000 km', () => {
+  // Made-up balloons and pads around a made-up point in the open ocean: pad A is about 130 km
+  // away, pad B about 1900 km.
+  const place = { lat: -37.5, lon: -30.0 };
+  const sonde = { type: 'RS41', alt_m: 20000, vel_v_ms: 5.1, vel_h_ms: null, heading_deg: null };
+  const balloons = [
+    { ...sonde, serial: 'Z1234567', lat: -37.1, lon: -30.4, time: '2026-12-21T12:00:00Z' },
+    { ...sonde, serial: 'Z7654321', lat: -38.2, lon: -29.6, time: '2026-12-21T12:01:00Z' },
+  ];
+  expect(balloonCollection(balloons).features).toEqual([
+    {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [-30.4, -37.1] },
+      properties: { id: 'balloon-Z1234567', serial: 'Z1234567' },
+    },
+    {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [-29.6, -38.2] },
+      properties: { id: 'balloon-Z7654321', serial: 'Z7654321' },
+    },
+  ]);
+
+  const launches = [
+    launchFrom('a-1', 'Made-up Pad A', [-36.4, -29.5], '2026-12-22T10:00:00Z', 'Minute'),
+    launchFrom('b-1', 'Made-up Pad B', [-20.0, -30.0], '2026-12-22T11:00:00Z', 'Minute'),
+    launchFrom('a-2', 'Made-up Pad A', [-36.4, -29.5], '2026-12-23T00:00:00Z', 'Day'),
+  ];
+  expect(launchPadCollection(launchPadsOnMap(launches, place)).features).toEqual([
+    {
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [-29.5, -36.4] },
+      properties: { key: 'Made-up Pad A@-36.4,-29.5', name: 'Made-up Pad A', count: 2 },
+    },
+  ]);
+});
+
+test('writes each launch time on the pad card only as precisely as it is known', async () => {
+  const at: [number, number] = [-36.4, -29.5];
+  const pad = {
+    key: 'Made-up Pad A@-36.4,-29.5',
+    name: 'Made-up Pad A',
+    locationName: 'Made-up Spaceport',
+    lat: at[0],
+    lon: at[1],
+    distanceKm: 130,
+    launches: [
+      launchFrom('to-the-minute', 'Made-up Pad A', at, '2026-12-21T14:32:00Z', 'Minute'),
+      launchFrom('to-the-day', 'Made-up Pad A', at, '2026-12-21T00:00:00Z', 'Day'),
+    ],
+  };
+  const root = createRoot();
+  await act(async () => root.render(createElement(LaunchSheet, { pad, onClose: () => {} })));
+  const textOf = (node: TestNode): string =>
+    typeof node === 'string' ? node : node.children.map(textOf).join(' ');
+  const row = (id: string) =>
+    textOf(root.container.queryAll((node) => node.props.testID === `map-launch-${id}`)[0]);
+
+  // The clock time is in the phone's time zone, so only its form is fixed here.
+  expect(row('to-the-minute')).toMatch(/\d{2}:\d{2}/);
+  expect(row('to-the-day')).toContain('Mon 21 Dec 2026');
+  expect(row('to-the-day')).not.toMatch(/\d{2}:\d{2}/);
+  await act(async () => root.unmount());
 });
 
 describe('the entries to the sky view', () => {

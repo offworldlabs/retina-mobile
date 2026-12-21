@@ -2002,6 +2002,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/sky/balloons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sky Balloons Near
+         * @description The live weather balloons near the place in the body, nearest first.
+         *
+         *     The order is the caller's session first (401 before anything else), then the
+         *     flag, then the per-account rate, then the body. Off, the answer is the
+         *     unavailable one and costs the caller no rate and no body read. The place is
+         *     only used for the distance: nothing here stores, logs or sends it.
+         */
+        post: operations["sky_balloons_near_api_auth_me_sky_balloons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me/sky/launches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sky Upcoming Launches
+         * @description The upcoming rocket launches from an hour ago to a week ahead, from the copy of Launch Library 2's schedule the server keeps.
+         *
+         *     The order is the caller's session first (401 before anything else), then the
+         *     flag, then the per-account rate. Off, the answer is the unavailable one and
+         *     costs the caller no rate, no database read and no upstream request.
+         */
+        get: operations["sky_upcoming_launches_api_auth_me_sky_launches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -3979,6 +4028,30 @@ export interface components {
              */
             clipped: boolean;
         };
+        /**
+         * Balloon
+         * @description One live sonde's latest frame; `time` is the frame's GPS time, ISO 8601 UTC with a Z.
+         */
+        Balloon: {
+            /** Serial */
+            serial: string;
+            /** Type */
+            type: string | null;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Alt M */
+            alt_m: number;
+            /** Vel V Ms */
+            vel_v_ms: number | null;
+            /** Vel H Ms */
+            vel_h_ms: number | null;
+            /** Heading Deg */
+            heading_deg: number | null;
+            /** Time */
+            time: string;
+        };
         /** BulkDetectionRequest */
         BulkDetectionRequest: {
             /** Nodes */
@@ -4285,6 +4358,49 @@ export interface components {
             reason: string;
             /** Message */
             message: string;
+        };
+        /**
+         * Launch
+         * @description One upcoming launch as the app is given it.
+         *
+         *     Times are ISO 8601 UTC to the second with a Z. `status` is Launch Library 2's
+         *     abbreviation ("Go", "TBC", "TBD", "Success"). `rocket` is the launcher's full
+         *     name, `mission_orbit` the target orbit's name; either is null when the
+         *     answer has none, and so is `location_name`.
+         *
+         *     `net_precision` is Launch Library 2's name for how exact `net` is, as given:
+         *     "Second", "Minute", "Hour", "Day", "Month", "Quarter 1" to "Quarter 4",
+         *     "Year" and others. Only "Second" and "Minute" make `net` the launch time;
+         *     with any other name `net` is a placeholder inside that span, and null means
+         *     the answer gave no precision, so `net` is not known to be exact either.
+         */
+        Launch: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Net */
+            net: string;
+            /** Net Precision */
+            net_precision: string | null;
+            /** Window Start */
+            window_start: string;
+            /** Window End */
+            window_end: string;
+            /** Status */
+            status: string;
+            /** Pad Name */
+            pad_name: string;
+            /** Pad Lat */
+            pad_lat: number;
+            /** Pad Lon */
+            pad_lon: number;
+            /** Location Name */
+            location_name: string | null;
+            /** Rocket */
+            rocket: string | null;
+            /** Mission Orbit */
+            mission_orbit: string | null;
         };
         /** LiveAircraft */
         LiveAircraft: {
@@ -4729,6 +4845,50 @@ export interface components {
              * @description Only for client `app`: the token of its session, to send as `Authorization: Bearer`. The console gets the auth_token cookie instead.
              */
             session_token?: string;
+        };
+        /**
+         * SkyBalloonsAnswer
+         * @description What POST /api/auth/me/sky/balloons answers.
+         *
+         *     `fetched_at` is when the last batch arrived, ISO 8601 UTC with a Z, or null
+         *     when none has in the last SKY_BALLOONS_LIVE_S, after the connection closed
+         *     for being idle, or after a reset. `balloons` are nearest first.
+         */
+        SkyBalloonsAnswer: {
+            /** Available */
+            available: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Fetched At */
+            fetched_at: string | null;
+            /** Attribution */
+            attribution: string;
+            /** Balloons */
+            balloons: components["schemas"]["Balloon"][];
+        };
+        /**
+         * SkyLaunchesAnswer
+         * @description What GET /api/auth/me/sky/launches answers.
+         *
+         *     `fetched_at` is when the stored copy arrived, ISO 8601 UTC to the second with
+         *     a Z, and null whenever `available` is false. `launches` are sorted by NET,
+         *     then id.
+         */
+        SkyLaunchesAnswer: {
+            /** Available */
+            available: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Fetched At */
+            fetched_at: string | null;
+            /**
+             * Source
+             * @default Launch Library 2 (The Space Devs)
+             * @constant
+             */
+            source: "Launch Library 2 (The Space Devs)";
+            /** Launches */
+            launches: components["schemas"]["Launch"][];
         };
         /**
          * SkyPosition
@@ -7513,6 +7673,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkySatellitesAnswer"];
+                };
+            };
+        };
+    };
+    sky_balloons_near_api_auth_me_sky_balloons_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkyBalloonsAnswer"];
+                };
+            };
+        };
+    };
+    sky_upcoming_launches_api_auth_me_sky_launches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkyLaunchesAnswer"];
                 };
             };
         };

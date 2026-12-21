@@ -23,13 +23,15 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { useIsOffline } from '@/api';
+import { useIsOffline, type SkyBalloon } from '@/api';
 import { useAuth } from '@/auth';
 import { ThemedText } from '@/components';
 import { cartoApiKey } from '@/config/env';
 import { useSearchAccess } from '@/features/aircraft/access';
 import { joinTrack, NO_TRACK, trackLine, type TrackLine } from '@/features/aircraft/track';
 import { currentPlace, readLocationPermission } from '@/features/alerts/location';
+import { useBalloons } from '@/features/sky/balloons/useBalloons';
+import { useLaunches } from '@/features/sky/launches/useLaunches';
 import { satrecFor, type SatelliteElements } from '@/features/sky/satellites/elements';
 import { look } from '@/features/sky/satellites/orbit';
 import { satelliteGroundPoints } from '@/features/sky/satellites/satelliteMarks';
@@ -38,6 +40,7 @@ import { useSatellites } from '@/features/sky/useSatellites';
 import { useTheme, type Palette } from '@/theme';
 
 import { AircraftSheet, type HistoryControls } from './AircraftSheet';
+import { BalloonSheet } from './BalloonSheet';
 import {
   BASEMAPS,
   BASEMAP_LABELS,
@@ -60,6 +63,7 @@ import {
   useMapNote,
   type PendingMapFocus,
 } from './link';
+import { LaunchSheet } from './LaunchSheet';
 import type { LiveFeedState } from './liveFeed';
 import { MapNote } from './MapNote';
 import { NodeSheet } from './NodeSheet';
@@ -67,7 +71,15 @@ import { nodesAtSite, useMapNodes } from './nodes';
 import { nearestFeature } from './pick';
 import { SatelliteSheet, satelliteColor, type SatelliteCard } from './SatelliteSheet';
 import { SkyButton } from './SkyButton';
-import { satelliteCollection, type SatelliteCollection } from './skyLayers';
+import {
+  balloonCollection,
+  launchPadCollection,
+  launchPadsOnMap,
+  satelliteCollection,
+  type BalloonCollection,
+  type LaunchPadCollection,
+  type SatelliteCollection,
+} from './skyLayers';
 import { useAppActive, useLiveAircraft } from './useLiveAircraft';
 import { useSmoothedAircraft } from './useSmoothedAircraft';
 import { DEFAULT_HISTORY_WINDOW_S, historyWindows, useTrackHistory } from './useTrackHistory';
@@ -82,13 +94,21 @@ const MAP_IMAGES = {
 
 // Layer ids, top to bottom. Sources are re-added in no fixed order when the basemap's style
 // reloads, so each layer names the one it sits under instead of relying on the order it was first
-// added in. A layer waits for the one it names to exist, and the satellites' layers exist only
-// for a signed-in user, so no other layer names them: they name the layer they sit over instead.
+// added in. A layer waits for the one it names to exist, and the layers of the sky objects
+// (satellites, balloons, launch pads) exist only for a signed-in user with something to show, so no
+// other layer names them: each of their sources is anchored to a layer that is always there, the
+// balloons right under the aircraft, the satellites right over the nodes and the launch pads right
+// over the track, and its own layers name each other from there.
 const AIRCRAFT_LAYER = 'aircraft-icons';
 const SELECTED_LAYER = 'aircraft-selected';
+const BALLOONS_LAYER = 'balloon-dots';
+const BALLOON_SELECTED_LAYER = 'balloon-selected';
 const SATELLITES_LAYER = 'satellite-dots';
 const SATELLITE_SELECTED_LAYER = 'satellite-selected';
 const NODES_LAYER = 'node-dots';
+const LAUNCH_PAD_CENTRES_LAYER = 'launch-pad-centres';
+const LAUNCH_PADS_LAYER = 'launch-pad-rings';
+const LAUNCH_PAD_SELECTED_LAYER = 'launch-pad-selected';
 const TRACK_LAYER = 'aircraft-track-line';
 
 // A request to open an aircraft flies in to at least this zoom, close enough to tell it from its
@@ -113,6 +133,12 @@ const PLACE_MAX_AGE_MS = 10 * 60_000;
 // whether it can be seen is left unknown.
 const ANY_PLACE: Observer = { lat: 0, lon: 0 };
 const NO_ELEMENTS: readonly SatelliteElements[] = [];
+const NO_BALLOONS: readonly SkyBalloon[] = [];
+
+// The states of a balloon or launch source in which its own note is shown over the map: the server
+// has no copy (`available` false), asks to wait, or the request failed. Signed out, idle and
+// loading say nothing.
+const SOURCE_DOWN: ReadonlySet<string> = new Set(['unavailable', 'limited', 'error']);
 
 const CONTROL_SIZE = 44;
 
@@ -135,11 +161,16 @@ function nextBasemap(current: BasemapId): BasemapId {
 
 type SourcePressEvent = NativeSyntheticEvent<PressEventWithFeatures>;
 
-/** What a tap has opened: one aircraft's card, one node's or one satellite's, one at a time. */
+/**
+ * What a tap has opened, one card at a time: an aircraft's, a node's, a satellite's, a weather
+ * balloon's or a launch pad's.
+ */
 type Selection =
   | { kind: 'aircraft'; id: string }
   | { kind: 'node'; ref: string }
   | { kind: 'satellite'; id: string }
+  | { kind: 'balloon'; serial: string }
+  | { kind: 'launchPad'; key: string }
   | null;
 
 /** An aircraft another screen asked the map to open, until the feed shows it. */
@@ -170,7 +201,10 @@ function withAlpha(color: string, alpha: number): string {
  * The hitbox is 44 points wide and can hold several features, listed in draw order; the one
  * nearest the finger is the one it meant.
  */
-function nearestPressed(event: SourcePressEvent, key: 'id' | 'ref'): string | null {
+function nearestPressed(
+  event: SourcePressEvent,
+  key: 'id' | 'ref' | 'serial' | 'key',
+): string | null {
   const { lngLat, features } = event.nativeEvent;
   const named = features.filter((feature) => {
     const value: unknown = feature.properties?.[key];
@@ -249,14 +283,13 @@ function useGrantedPlace(active: boolean): Observer | null {
 
 /**
  * The satellites of the element sets on the map, for a signed-in user while `active`: the point
- * below each at the latest step, whether each can be seen from the phone's place (unknown without
- * the place), and the height of one above the ground at that step.
+ * below each at the latest step, whether each can be seen from the phone's `place` (unknown without
+ * it), and the height of one above the ground at that step.
  */
-function useMapSatellites(active: boolean, signedIn: boolean) {
+function useMapSatellites(active: boolean, signedIn: boolean, place: Observer | null) {
   const loaded = useSatellites(active && signedIn);
   const elements = signedIn ? loaded.elements : NO_ELEMENTS;
   const drawn = active && elements.length > 0;
-  const place = useGrantedPlace(drawn);
   const at = useSatelliteClock(drawn);
   const points = useMemo(
     () => satelliteGroundPoints(elements, place ?? ANY_PLACE, at),
@@ -620,6 +653,149 @@ const SatelliteSource = memo(function SatelliteSource({
   );
 });
 
+type BalloonSourceProps = {
+  collection: BalloonCollection;
+  /** The serial of the balloon whose card is open, ringed on the map. */
+  selectedSerial: string | null;
+  onPress: (event: SourcePressEvent) => void;
+};
+
+/**
+ * The weather balloons as one GeoJSON source over the satellites and under the aircraft: a small
+ * ring at each balloon's last report, in the text colour around the card's, so it reads apart from
+ * the filled dots of the satellites and nodes on every basemap. A component of its own, so the
+ * screen re-rendering leaves this source alone.
+ */
+const BalloonSource = memo(function BalloonSource({
+  collection,
+  selectedSerial,
+  onPress,
+}: BalloonSourceProps) {
+  const { colors } = useTheme();
+  return (
+    <GeoJSONSource id="balloons" data={collection} onPress={onPress}>
+      <Layer
+        id={BALLOON_SELECTED_LAYER}
+        type="circle"
+        beforeId={BALLOONS_LAYER}
+        filter={['==', ['get', 'serial'], selectedSerial ?? '']}
+        paint={{
+          'circle-radius': 14,
+          'circle-color': colors.accent,
+          'circle-opacity': 0.22,
+          'circle-stroke-color': colors.accent,
+          'circle-stroke-width': 2,
+        }}
+      />
+      <Layer
+        id={BALLOONS_LAYER}
+        type="circle"
+        beforeId={SELECTED_LAYER}
+        paint={{
+          'circle-radius': 5,
+          'circle-color': colors.bgCard,
+          'circle-stroke-color': colors.textPrimary,
+          'circle-stroke-width': 2.5,
+        }}
+      />
+    </GeoJSONSource>
+  );
+});
+
+type LaunchPadSourceProps = {
+  collection: LaunchPadCollection;
+  /** The key of the pad whose card is open, ringed on the map. */
+  selectedKey: string | null;
+  onPress: (event: SourcePressEvent) => void;
+};
+
+/**
+ * The launch pads near the phone as one GeoJSON source on the ground, over the track and under the
+ * nodes: a red ring with a red centre at each pad, larger than any dot and the only red mark on
+ * the map. A component of its own, so the screen re-rendering leaves this source alone.
+ */
+const LaunchPadSource = memo(function LaunchPadSource({
+  collection,
+  selectedKey,
+  onPress,
+}: LaunchPadSourceProps) {
+  const { colors } = useTheme();
+  return (
+    <GeoJSONSource id="launch-pads" data={collection} onPress={onPress}>
+      <Layer
+        id={LAUNCH_PAD_SELECTED_LAYER}
+        type="circle"
+        afterId={TRACK_LAYER}
+        filter={['==', ['get', 'key'], selectedKey ?? '']}
+        paint={{
+          'circle-radius': 18,
+          'circle-color': colors.accent,
+          'circle-opacity': 0.22,
+          'circle-stroke-color': colors.accent,
+          'circle-stroke-width': 2,
+        }}
+      />
+      <Layer
+        id={LAUNCH_PADS_LAYER}
+        type="circle"
+        afterId={LAUNCH_PAD_SELECTED_LAYER}
+        paint={{
+          'circle-radius': 8,
+          'circle-color': colors.bgCard,
+          'circle-stroke-color': colors.error,
+          'circle-stroke-width': 3,
+        }}
+      />
+      <Layer
+        id={LAUNCH_PAD_CENTRES_LAYER}
+        type="circle"
+        afterId={LAUNCH_PADS_LAYER}
+        paint={{ 'circle-radius': 3, 'circle-color': colors.error }}
+      />
+    </GeoJSONSource>
+  );
+});
+
+/**
+ * One source's short line over the map while it is down (no copy on the server, rate limited, or
+ * failed), under the controls with the other notes, for as long as that lasts. It takes no touches.
+ */
+function SourceNote({ text, testID }: { text: string; testID: string }) {
+  const { colors, spacing, radius } = useTheme();
+  return (
+    <View
+      testID={testID}
+      pointerEvents="none"
+      accessible
+      accessibilityLiveRegion="polite"
+      style={{
+        alignSelf: 'center',
+        maxWidth: '100%',
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.sm,
+        borderRadius: radius.md,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: colors.bgCard,
+        shadowColor: colors.shadow,
+        shadowOpacity: 1,
+        shadowRadius: 8,
+        shadowOffset: { width: 0, height: 2 },
+        elevation: 3,
+      }}
+    >
+      <ThemedText
+        variant="caption"
+        color="secondary"
+        maxFontSizeMultiplier={CHIP_MAX_FONT_SCALE}
+        style={{ textAlign: 'center' }}
+      >
+        {text}
+      </ThemedText>
+    </View>
+  );
+}
+
 /**
  * The live map: every aircraft in view from the live feed, drawn by one GeoJSON source and moved
  * smoothly between frames, over the public nodes and the basemap the theme or the user picked.
@@ -630,7 +806,9 @@ const SatelliteSource = memo(function SatelliteSource({
  * and its card opens. The selected aircraft's track is drawn under it: its trail from the feed and,
  * for an account with the data API, its history. A signed-in user also sees the point below each
  * satellite, moved on every few seconds while the map is on screen; a tap on one with no aircraft
- * over it opens its card instead.
+ * over it opens its card instead. With the location permission already granted, the same user also
+ * sees the weather balloons near the phone and the launch pads within 1000 km of it, each opening
+ * its own card; a short line for each of the two sources says when it is down.
  */
 export function LiveMap() {
   const { scheme, colors, spacing } = useTheme();
@@ -640,7 +818,21 @@ export function LiveMap() {
   const offline = useIsOffline();
   const access = useSearchAccess();
   const { state: auth } = useAuth();
-  const satellites = useMapSatellites(focused && foreground, auth.status === 'signed-in');
+  const signedIn = auth.status === 'signed-in';
+  // The sky objects are for a signed-in user, and asked for only while the map is on screen. The
+  // phone's place is read once for all of them, and only when the permission is already granted.
+  const skyActive = focused && foreground && signedIn;
+  const place = useGrantedPlace(skyActive);
+  const satellites = useMapSatellites(focused && foreground, signedIn, place);
+  const balloons = useBalloons(place, skyActive);
+  // Without the place no pad can be measured, so the launches are not asked for either.
+  const launches = useLaunches(skyActive && place !== null);
+  const shownBalloons = place === null ? NO_BALLOONS : balloons.balloons;
+  const balloonLayer = useMemo(() => balloonCollection(shownBalloons), [shownBalloons]);
+  const pads = useMemo(() => launchPadsOnMap(launches.launches, place), [launches.launches, place]);
+  const padLayer = useMemo(() => launchPadCollection(pads), [pads]);
+  const balloonNote = SOURCE_DOWN.has(balloons.status) ? balloons.note : null;
+  const launchNote = SOURCE_DOWN.has(launches.status) ? launches.note : null;
   const mapRef = useRef<MapRef>(null);
   const cameraRef = useRef<CameraRef>(null);
   // The zoom the map settled at last, for a focus request to fly in from.
@@ -691,11 +883,11 @@ export function LiveMap() {
   useEffect(() => setLastMapBox(box), [box]);
 
   // The map hands a tap to one source only, the one with a feature under the finger whose layer is
-  // drawn on top. The aircraft layers sit over the satellites', and the satellites' over the
-  // nodes', so an aircraft under the finger opens the aircraft whatever else is there, and a
-  // satellite and a node open the satellite. Each press stops there: passed on, the map's own
-  // press would close the card it just opened. The aircraft and satellite presses keep one
-  // identity so the memoized sources above do not re-render for them.
+  // drawn on top. From the top the layers are the aircraft's, the balloons', the satellites', the
+  // nodes' and the launch pads', so an aircraft under the finger opens the aircraft whatever else
+  // is there, a balloon opens before a satellite, and a satellite and a node open the satellite.
+  // Each press stops there: passed on, the map's own press would close the card it just opened.
+  // The presses of the memoized sources above keep one identity so they do not re-render for them.
   const [selection, setSelection] = useState<Selection>(null);
   const tappedId = selection?.kind === 'aircraft' ? selection.id : null;
   const feed = useLiveAircraft(box, focused, tappedId);
@@ -715,6 +907,22 @@ export function LiveMap() {
   // A satellite's card closes once its satellite is off the map: signed out, or no longer in the
   // element sets.
   if (selectedSatelliteId !== null && satelliteCard === null) {
+    setSelection(null);
+  }
+  const selectedSerial = selection?.kind === 'balloon' ? selection.serial : null;
+  const selectedBalloon =
+    selectedSerial === null
+      ? null
+      : (shownBalloons.find((balloon) => balloon.serial === selectedSerial) ?? null);
+  const selectedPadKey = selection?.kind === 'launchPad' ? selection.key : null;
+  const selectedPad =
+    selectedPadKey === null ? null : (pads.find((pad) => pad.key === selectedPadKey) ?? null);
+  // A balloon's or a pad's card closes, as a satellite's, once it is off the map: signed out, the
+  // place no longer known, the balloon gone from the answer, or no launch listed from the pad.
+  if (
+    (selectedSerial !== null && selectedBalloon === null) ||
+    (selectedPadKey !== null && selectedPad === null)
+  ) {
     setSelection(null);
   }
 
@@ -749,6 +957,22 @@ export function LiveMap() {
     const id = nearestPressed(event, 'id');
     if (id === null) return;
     setSelection({ kind: 'satellite', id });
+    setFinding(null);
+    setSkyAlertId(null);
+  }, []);
+  const selectBalloon = useCallback((event: SourcePressEvent) => {
+    event.stopPropagation();
+    const serial = nearestPressed(event, 'serial');
+    if (serial === null) return;
+    setSelection({ kind: 'balloon', serial });
+    setFinding(null);
+    setSkyAlertId(null);
+  }, []);
+  const selectLaunchPad = useCallback((event: SourcePressEvent) => {
+    event.stopPropagation();
+    const key = nearestPressed(event, 'key');
+    if (key === null) return;
+    setSelection({ kind: 'launchPad', key });
     setFinding(null);
     setSkyAlertId(null);
   }, []);
@@ -902,6 +1126,13 @@ export function LiveMap() {
         <Camera ref={cameraRef} initialViewState={INITIAL_VIEW} />
         <Images images={MAP_IMAGES} />
         <TrackSource track={track} />
+        {padLayer.features.length > 0 && (
+          <LaunchPadSource
+            collection={padLayer}
+            selectedKey={selectedPadKey}
+            onPress={selectLaunchPad}
+          />
+        )}
         <GeoJSONSource id="nodes" data={nodes.collection} onPress={selectNode}>
           <Layer
             id={NODES_LAYER}
@@ -925,6 +1156,13 @@ export function LiveMap() {
             collection={satellites.collection}
             selectedId={selectedSatelliteId}
             onPress={selectSatellite}
+          />
+        )}
+        {balloonLayer.features.length > 0 && (
+          <BalloonSource
+            collection={balloonLayer}
+            selectedSerial={selectedSerial}
+            onPress={selectBalloon}
           />
         )}
         <AircraftSource
@@ -969,6 +1207,8 @@ export function LiveMap() {
             pointerEvents="box-none"
             style={{ flex: 1, justifyContent: 'flex-end', gap: spacing.md }}
           >
+            {balloonNote !== null && <SourceNote testID="map-note-balloons" text={balloonNote} />}
+            {launchNote !== null && <SourceNote testID="map-note-launches" text={launchNote} />}
             {note !== null && <MapNote text={note.text} alertId={note.alertId} />}
             {selection === null && <Attribution basemap={basemap} />}
           </View>
@@ -984,6 +1224,13 @@ export function LiveMap() {
           />
           <NodeSheet nodeRef={selectedRef} site={site} onClose={closeCard} footer={cardFooter} />
           <SatelliteSheet satellite={satelliteCard} onClose={closeCard} footer={cardFooter} />
+          <BalloonSheet
+            balloon={selectedBalloon}
+            attribution={balloons.attribution}
+            onClose={closeCard}
+            footer={cardFooter}
+          />
+          <LaunchSheet pad={selectedPad} onClose={closeCard} footer={cardFooter} />
         </View>
       </SafeAreaView>
     </View>

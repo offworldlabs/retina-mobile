@@ -1,7 +1,11 @@
 import { useMemo, useState } from 'react';
 
+import { balloonMarksAt } from './balloons/balloonMarks';
+import { useBalloons } from './balloons/useBalloons';
 import type { BodyMark, BodySource } from './bodies';
 import { celestialMarksAt } from './celestial/celestial';
+import { launchMarksAt } from './launches/launchMarks';
+import { useLaunches } from './launches/useLaunches';
 import { satelliteMarksAt } from './satellites/satelliteMarks';
 import { sunAltitudeDeg } from './satellites/sun';
 import type { Observer } from './types';
@@ -36,6 +40,28 @@ function useSatelliteSource({ observer, active, at, sunAltDeg }: SourceInput): B
     // By day nothing is visible: the same empty list every second leaves the view as it is.
     return visible.length === 0 ? NO_MARKS : visible;
   }, [elements, observer, at, sunAltDeg]);
+  return useMemo(() => ({ marks, note }), [marks, note]);
+}
+
+/** The weather balloons above the horizon, from the last positions the server reported. */
+function useBalloonSource({ observer, active, at }: SourceInput): BodySource {
+  const { balloons, attribution, note } = useBalloons(observer, active);
+  const marks = useMemo(() => {
+    if (!active || observer === null || attribution === null) return NO_MARKS;
+    const visible = balloonMarksAt(balloons, attribution, observer, at);
+    return visible.length === 0 ? NO_MARKS : visible;
+  }, [active, balloons, attribution, observer, at]);
+  return useMemo(() => ({ marks, note }), [marks, note]);
+}
+
+/** The rocket launches near enough, and soon or recent enough, to look up for. */
+function useLaunchSource({ observer, active, at }: SourceInput): BodySource {
+  const { launches, note } = useLaunches(active);
+  const marks = useMemo(() => {
+    if (!active || observer === null) return NO_MARKS;
+    const visible = launchMarksAt(launches, observer, at);
+    return visible.length === 0 ? NO_MARKS : visible;
+  }, [active, launches, observer, at]);
   return useMemo(() => ({ marks, note }), [marks, note]);
 }
 
@@ -87,6 +113,8 @@ export function useSkyBodies(observer: Observer | null, active: boolean): SkyBod
   // the same order on every render, not from a loop.
   const answers: Answers = [
     ['satellites', useSatelliteSource(input)],
+    ['balloons', useBalloonSource(input)],
+    ['launches', useLaunchSource(input)],
     ['celestial', useCelestialSource(input)],
   ];
   return useMerged(answers);

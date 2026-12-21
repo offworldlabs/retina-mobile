@@ -103,11 +103,11 @@ function appState(state: AppStateStatus) {
   return act(async () => appListeners.forEach((listener) => listener(state)));
 }
 // The server: records each request and answers it, after `delayMs` when given.
-function serve(reply: () => Response, delayMs = 0) {
+function serve(reply: (request: Request) => Response, delayMs = 0) {
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     sent.push(input as Request);
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-    return reply();
+    return reply(input as Request);
   });
 }
 
@@ -476,4 +476,100 @@ test('places the Moon where JPL DE421 puts it on a dark night, alongside the sat
   expect(moon).toMatchObject({ kind: 'body', category: 'moon', name: 'Moon' });
   expect(Math.abs(moon.elevation - 26.44)).toBeLessThanOrEqual(0.1);
   expect(Math.abs(moon.azimuth - 265.75)).toBeLessThanOrEqual(0.1);
+});
+
+const ATTRIBUTION = 'Radiosonde data from SondeHub, CC BY-SA 2.0';
+const SOURCE = 'Launch Library 2 (The Space Devs)';
+// The server with no satellites, and the given answers for the balloons and the launches.
+const serveFeeds = (balloons: Response, launches: Response) =>
+  serve((request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/auth/me/sky/balloons') return balloons;
+    if (path === '/api/auth/me/sky/launches') return launches;
+    return json({
+      available: true,
+      stale: false,
+      fetched_at: null,
+      source: 'CelesTrak',
+      satellites: [],
+    });
+  });
+
+test('places a weather balloon and a rocket launch from the server among the sky objects', async () => {
+  // Made-up place in the open South Atlantic; the balloon is 33 deg up, the pad 130 km away.
+  jest.setSystemTime(new Date('2026-12-21T14:19:30Z'));
+  const balloon = {
+    serial: 'T1234567',
+    type: 'RS41',
+    lat: -37.31,
+    lon: -29.76,
+    alt_m: 20000,
+    vel_v_ms: 5.0,
+    vel_h_ms: 8.0,
+    heading_deg: 90,
+    time: '2026-12-21T14:19:00Z',
+  };
+  const launch = {
+    id: 'b3c1d2e4-0000-4000-8000-000000000001',
+    name: 'Test Rocket | Demo 1',
+    net: '2026-12-21T14:32:00Z',
+    net_precision: 'Minute',
+    window_start: '2026-12-21T14:32:00Z',
+    window_end: '2026-12-21T16:32:00Z',
+    status: 'Go',
+    pad_name: 'Demo Pad',
+    pad_lat: -36.4,
+    pad_lon: -29.5,
+    location_name: 'Made-up Range',
+    rocket: 'Test Rocket',
+    mission_orbit: 'Low Earth Orbit',
+  };
+  const available = { available: true, stale: false, fetched_at: '2026-12-21T14:19:10Z' };
+  serveFeeds(
+    json({ ...available, attribution: ATTRIBUTION, balloons: [balloon] }),
+    json({ ...available, source: SOURCE, launches: [launch] }),
+  );
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  const caption = (id: string) => view.bodies.marks.find((mark) => mark.id === id)?.caption;
+  expect(caption('balloon-T1234567')).toBe('Weather balloon, 20.0 km, rising');
+  expect(caption('launch-b3c1d2e4-0000-4000-8000-000000000001')).toBe('Launch in 13 min');
+});
+
+test('says when weather balloons and rocket launches are not available, without breaking the view', async () => {
+  const down = { available: false, stale: false, fetched_at: null };
+  serveFeeds(
+    json({ ...down, attribution: ATTRIBUTION, balloons: [] }),
+    json({ detail: 'Upstream failed' }, 500),
+  );
+  // A made-up place in the open South Atlantic.
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  // The client retries the failed launches request 3 times, 1, 2 and 4 s apart.
+  await settle();
+  await pass(7_500);
+  await settle();
+  expect(view.bodies.notes).toContainEqual({
+    source: 'balloons',
+    text: 'Weather balloons are not available right now.',
+  });
+  expect(view.bodies.notes).toContainEqual({
+    source: 'launches',
+    text: 'Could not load rocket launches.',
+  });
+  const [ask] = sent.filter((request) => request.url.includes('/sky/balloons'));
+  expect(ask.method).toBe('POST');
+  expect(ask.url).not.toContain('?');
+  expect(await ask.json()).toEqual({ lat: -37.5, lon: -30.0 });
 });

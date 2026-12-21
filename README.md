@@ -155,9 +155,9 @@ The app asks for it when live alerts are turned on, when "Use my current locatio
 
 The sky view asks for the camera only when it opens, to show the sky behind the labels.
 No photo or video is taken, stored or sent.
-Location and the motion sensors are read in the foreground only, while the view is open. Location places aircraft, the alerted object, satellites, the Moon, the planets and the stars, and is never stored. It is sent in request bodies only, and only for aircraft and the alerted object: satellites, the Moon, the planets and the stars are computed on the phone.
+Location and the motion sensors are read in the foreground only, while the view is open. Location places aircraft, the alerted object, satellites, the Moon, the planets and the stars, and is never stored. It is sent in request bodies only, and only for aircraft, weather balloons and the alerted object: satellites, rocket launches, the Moon, the planets and the stars need no place in the request.
 
-The passes list reads the location the same way, only while it is open, and works out the passes on the phone. The satellite data is fetched with a request that carries no place. The live map uses the location only if it is already allowed, to mark which satellites are visible now, and keeps it on the phone.
+The passes list reads the location the same way, only while it is open, and works out the passes on the phone. The satellite data is fetched with a request that carries no place. The live map uses the location only if it is already allowed (it never asks), to mark which satellites are visible now, to ask the server for the weather balloons near it (the place goes in the request body only, never a URL) and to find the launch pads within 1000 km. It is never stored.
 
 ## Sky objects data
 
@@ -179,3 +179,44 @@ node scripts/bright-stars.mjs query IAU-CSN.txt > stars.rq
 curl -o wikidata.json -A 'bright-star-table-builder/1.0' -H 'Accept: application/sparql-results+json' --data-urlencode query@stars.rq https://query.wikidata.org/sparql
 node scripts/bright-stars.mjs build IAU-CSN.txt wikidata.json
 ```
+
+## Weather balloons and rocket launches
+
+Weather balloons are live radiosondes from SondeHub (`https://sondehub.org`).
+The RETINA server keeps them from SondeHub's live feed and answers `POST /api/auth/me/sky/balloons`, with the place in the request body and never in a URL.
+The data is licensed CC BY-SA 2.0. The app shows the line "Radiosonde data from SondeHub, CC BY-SA 2.0" with every balloon, in the balloon's details in the sky view and on the map's balloon sheet.
+
+Rocket launches are upcoming launches from Launch Library 2 by The Space Devs (`https://thespacedevs.com/llapi`).
+The RETINA server answers `GET /api/auth/me/sky/launches`, with no place sent, and fetches from Launch Library 2 at most once every 15 minutes.
+
+The app asks while the sky view or the live map is open and the user is signed in.
+Balloons are asked for every 60 s, and only once the phone's place is known. Launches are asked for every 15 min.
+A rate limit is waited out, for at least 30 s. An ended session stops the asking.
+
+In the sky view, a balloon is marked when it is above the horizon, seen from the phone's place at its reported position and height.
+Its label says "Weather balloon", its height in km and rising (climbing faster than 1 m/s), falling (sinking faster than 1 m/s) or level.
+A launch is marked only when all of these hold:
+
+- Launch Library 2 knows its time to the minute or second;
+- its status is not TBD or Hold;
+- its pad is within 1000 km;
+- the time is from 30 min before to 15 min after the launch time;
+- a point 100 km above the pad is above the horizon. The mark is drawn at that point.
+
+Its label counts down "Launch in N min", says "Launched just now" in the first minute after the launch time, and then "Launched N min ago".
+
+The live map, when signed in, shows a dot for every balloon in the answer and one marker per launch pad within 1000 km of the phone's place, with its upcoming launches.
+Balloons and launch pads show only with an already allowed location. Without it the map asks for neither and shows no balloon or launch note.
+Tapping a balloon dot or a pad marker opens a sheet.
+
+Each launch time is written as precisely as Launch Library 2 knows it: the time for a minute or second, the hour as "Mon 21 Dec, around 14:00", otherwise the day, week, month, quarter, half or year in words, and "No earlier than <date>" when the precision is unknown. Day, week, month, quarter, half and year are read in UTC.
+The status is written in words: Go is "Go for launch", TBC "To be confirmed", TBD "To be determined", Hold "On hold", In Flight "In flight", Success "Launch successful", Failure "Launch failure" and Partial Failure "Partial failure".
+
+When the server says the data is not available or the request fails, a note says so, one per source.
+The sky view shows "Sign in to see weather balloons.", "Weather balloons are not available right now.", "Too many requests for weather balloons. Trying again shortly." and "Could not load weather balloons.", and the same four for rocket launches: "Sign in to see rocket launches.", "Rocket launches are not available right now.", "Too many requests for rocket launches. Trying again shortly." and "Could not load rocket launches.".
+The live map shows a source's note while the server has no data for it, asks to wait, or the request failed. That includes "Sign in to see weather balloons." and "Sign in to see rocket launches." when the server ends the session. The test ids are `map-note-balloons` and `map-note-launches`.
+
+Test ids: the sky view marks are `sky-body-balloon-<serial>` and `sky-body-launch-<id>`, and their labels are `sky-label-body-<id>`.
+On the map, `map-balloon-sheet` has the accessibility label "Weather balloon details". It shows the serial, "Weather balloon" with its type when known, "Height above sea level: 20.0 km", "Vertical speed: rising at 5.1 m/s" (or falling at, level, unknown), "Last report: just now" or "N min ago", and the attribution line `map-balloon-attribution`.
+`map-launch-sheet` has the accessibility label "Launch pad details". It shows the pad name, its location and distance, and one row per launch, `map-launch-<id>`, with the name, the time words, the status words and the rocket.
+Each sheet is closed by a button with the role button and the label "Close", `map-balloon-close` and `map-launch-close`.
