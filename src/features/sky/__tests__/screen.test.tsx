@@ -454,3 +454,35 @@ test('at the largest text size the controls scroll in bands clear of each other,
   window.mockRestore();
   now.mockRestore();
 });
+
+test('the control stacks go back to plain views once they fit again', async () => {
+  // At the default text size a 400 x 800 point screen leaves the stacks 714 points. Once they
+  // overflow, their bands stay until they fit with a 22 point line to spare.
+  const window = jest
+    .spyOn(Dimensions, 'get')
+    .mockReturnValue({ width: 400, height: 800, scale: 2, fontScale: 1 });
+  await open();
+  const stack = (label: string) => {
+    let node = labelled(label)[0];
+    while (node.type !== 'RCTScrollView' && node.props.onLayout === undefined) node = node.parent!;
+    return node;
+  };
+  const kinds = () =>
+    ['Close sky view', 'Identify a light'].map(
+      (label) => stack(label).props.pointerEvents ?? stack(label).type,
+    );
+  const need = (label: string, height: number) =>
+    act(async () => {
+      const { type, props } = stack(label);
+      if (type === 'RCTScrollView') props.onContentSizeChange(400, height);
+      else props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height } } });
+    });
+  await need('Close sky view', 300);
+  await need('Identify a light', 500);
+  expect(kinds()).toEqual(['RCTScrollView', 'RCTScrollView']);
+  await need('Identify a light', 400);
+  expect(kinds()).toEqual(['RCTScrollView', 'RCTScrollView']);
+  await need('Identify a light', 300);
+  expect(kinds()).toEqual(['box-none', 'box-none']);
+  window.mockRestore();
+});

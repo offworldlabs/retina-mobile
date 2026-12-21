@@ -125,7 +125,8 @@ function stackLimits(room: number, top: number, bottom: number) {
  * The controls along one edge of the sky view, clear of that edge's safe area inset. Without a
  * `limit` they lie over the sky, which takes the touches between them. With one, the points they
  * may take from the edge, inset included, they scroll in a band no taller than that, which a new
- * `startKey` scrolls back to its start. `onHeight` gets the height they need, inset included.
+ * `startKey` scrolls back to its start and which takes every touch on it, gaps included.
+ * `onHeight` gets the height they need, inset included.
  */
 function ControlStack({
   edge,
@@ -336,7 +337,7 @@ function Identify({
  */
 export function SkyScreen({ alertId }: SkyScreenProps) {
   const router = useRouter();
-  const { spacing, radius } = useTheme();
+  const { spacing, radius, type } = useTheme();
   const insets = useSafeAreaInsets();
 
   // Leaving the screen or backgrounding the app stops the sensors, the location, the polling and
@@ -361,10 +362,10 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
   const pointing = sensorsOn && attitude.pointing ? attitude.pointing : manual.pointing;
 
   const [size, setSize] = useState({ width: 0, height: 0 });
-  // The heights the two stacks of controls need, and the text size and canvas they last overflowed.
+  // The heights the two stacks of controls need, and whether they scroll in bands.
   const [topNeed, setTopNeed] = useState(0);
   const [bottomNeed, setBottomNeed] = useState(0);
-  const [crowdedAt, setCrowdedAt] = useState<string | null>(null);
+  const [banded, setBanded] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [identifying, setIdentifying] = useState(false);
   const [panelHeight, setPanelHeight] = useState(0);
@@ -401,14 +402,16 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
 
   const { fontScale } = useWindowDimensions();
   // The stacks leave SKY_ROOM, grown with the text, between them. Once they need more than the rest
-  // of the canvas, each scrolls in a band, and keeps it at that text size and canvas, so a readout
-  // that wraps onto a line more or fewer does not move the controls in and out of their bands.
+  // of the canvas, each scrolls in a band. A band also takes the sky's touches in its stack's gaps,
+  // so they leave the bands once they fit with a line to spare: not at the exact fit, or a readout
+  // that wraps onto a line more or fewer would move the controls in and out of their bands.
   const stackRoom = size.height - Math.min(size.height / 3, SKY_ROOM * fontScale);
-  const fitKey = `${fontScale} ${size.width}x${size.height}`;
-  const overflowing = size.height > 0 && topNeed + bottomNeed > stackRoom;
-  if (overflowing && crowdedAt !== fitKey) setCrowdedAt(fitKey);
-  const limits =
-    overflowing || crowdedAt === fitKey ? stackLimits(stackRoom, topNeed, bottomNeed) : null;
+  // One line of the controls' text at this text size: what the stacks must spare to leave bands.
+  const spareLine = type.body.lineHeight! * fontScale;
+  const need = topNeed + bottomNeed;
+  const bands = size.height > 0 && (need > stackRoom || (banded && need > stackRoom - spareLine));
+  if (bands !== banded) setBanded(bands);
+  const limits = bands ? stackLimits(stackRoom, topNeed, bottomNeed) : null;
   // What each stack takes from its edge, as the identify panel and the arrows see it.
   const topHeight = limits === null ? topNeed : Math.min(topNeed, limits.top);
   const bottomHeight = limits === null ? bottomNeed : Math.min(bottomNeed, limits.bottom);
