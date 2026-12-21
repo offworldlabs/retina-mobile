@@ -3439,6 +3439,28 @@
         }
       }
     },
+    "/api/auth/me/sky/sources": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sky Sources",
+        "description": "Which sky sources this server has switched on.\n\nThe app asks only the sources that are on, and never sends a place to one\nthat is off. It costs no rate and touches no database or upstream.",
+        "operationId": "sky_sources_api_auth_me_sky_sources_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkySources"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [
@@ -11129,6 +11151,29 @@
         ],
         "title": "SkySatellitesAnswer",
         "description": "What GET /api/auth/me/sky/satellites answers.\n\n`fetched_at` is when the stored copy arrived, ISO 8601 UTC to the second with\na Z, and null whenever `available` is false."
+      },
+      "SkySources": {
+        "properties": {
+          "satellites": {
+            "type": "boolean",
+            "title": "Satellites"
+          },
+          "balloons": {
+            "type": "boolean",
+            "title": "Balloons"
+          },
+          "launches": {
+            "type": "boolean",
+            "title": "Launches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "satellites",
+          "balloons",
+          "launches"
+        ],
+        "title": "SkySources"
       },
       "Track": {
         "properties": {

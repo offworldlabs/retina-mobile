@@ -480,10 +480,14 @@ test('places the Moon where JPL DE421 puts it on a dark night, alongside the sat
 
 const ATTRIBUTION = 'Radiosonde data from SondeHub, CC BY-SA 2.0';
 const SOURCE = 'Launch Library 2 (The Space Devs)';
-// The server with no satellites, and the given answers for the balloons and the launches.
+// The server with every sky source on, no satellites, and the given answers for the balloons and
+// the launches.
 const serveFeeds = (balloons: Response, launches: Response) =>
   serve((request) => {
     const path = new URL(request.url).pathname;
+    if (path === '/api/auth/me/sky/sources') {
+      return json({ satellites: true, balloons: true, launches: true });
+    }
     if (path === '/api/auth/me/sky/balloons') return balloons;
     if (path === '/api/auth/me/sky/launches') return launches;
     return json({
@@ -536,6 +540,9 @@ test('places a weather balloon and a rocket launch from the server among the sky
       createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
     ),
   );
+  // The balloons and the launches are asked only after the sources answer has come back.
+  await settle();
+  await pass(1);
   await settle();
   const caption = (id: string) => view.bodies.marks.find((mark) => mark.id === id)?.caption;
   expect(caption('balloon-T1234567')).toBe('Weather balloon, 20.0 km, rising');

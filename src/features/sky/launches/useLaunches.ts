@@ -10,8 +10,11 @@ import {
 } from '@/api';
 import { useAuth } from '@/auth';
 
+import { useSkySources } from '../useSkySources';
+
+/** `off`: the server has rocket launches switched off, so they are never asked for. */
 export type LaunchesStatus =
-  'idle' | 'signed-out' | 'loading' | 'ready' | 'unavailable' | 'limited' | 'error';
+  'idle' | 'signed-out' | 'loading' | 'ready' | 'unavailable' | 'off' | 'limited' | 'error';
 
 export type LaunchesState = {
   /**
@@ -43,6 +46,15 @@ const FAILED_NOTE = 'Could not load rocket launches.';
 
 const NO_LAUNCHES: readonly SkyLaunch[] = [];
 const IDLE = { status: 'idle', note: null } as const;
+// A source switched off reads like one with no data, so the sky view says so as it does for the
+// satellites; the map shows nothing for it.
+const OFF = { status: 'off', note: UNAVAILABLE_NOTE } as const;
+// What the screen says while the server has not told whether it has launches on.
+const UNKNOWN_SHOWN = {
+  asking: { status: 'loading', note: null },
+  failed: { status: 'error', note: FAILED_NOTE },
+  refused: { status: 'error', note: SIGNED_OUT_NOTE },
+} as const;
 const SIGNED_OUT: LaunchesState = {
   launches: NO_LAUNCHES,
   status: 'signed-out',
@@ -92,16 +104,20 @@ function shownOf(
 
 /**
  * The upcoming rocket launches from the server, in one cache that the sky view and the live map
- * share, kept for an hour after the last of them lets go. A request goes only while `active` and
- * signed in, at most one at a time, and only when `nextRequestAt` allows it: a screen opening on
- * an answer younger than 15 min asks nothing, and one that stays open asks again when the answer
- * turns 15 min old. With the app in the background nothing is asked; coming back asks if a
- * request has fallen due. A failure keeps the launches of the last good answer.
+ * share, kept for an hour after the last of them lets go. A request goes only while `active`,
+ * signed in and with the launches switched on on the server (useSkySources), at most one at a
+ * time, and only when `nextRequestAt` allows it: a screen opening on an answer younger than 15 min
+ * asks nothing, and one that stays open asks again when the answer turns 15 min old. Switched off,
+ * or until the server has said, nothing is asked. With the app in the background nothing is
+ * asked; coming back asks if a request has fallen due. A failure keeps the launches of the last
+ * good answer.
  */
 export function useLaunches(active: boolean): LaunchesState {
   const { state: auth } = useAuth();
   const queryClient = useQueryClient();
-  const asking = active && auth.status === 'signed-in';
+  const sources = useSkySources(active);
+  const signedIn = auth.status === 'signed-in';
+  const asking = active && signedIn && sources.launches === 'on';
   const appRetry = queryClient.getDefaultOptions().queries?.retry;
 
   const query = useQuery<SkyLaunchesAnswer>({
@@ -137,9 +153,14 @@ export function useLaunches(active: boolean): LaunchesState {
     return () => clearTimeout(timer);
   }, [asking, dueAt, queryClient, refetch]);
 
-  const launches = data?.available ? data.launches : NO_LAUNCHES;
+  const off = sources.launches === 'off';
+  const launches = data?.available && !off ? data.launches : NO_LAUNCHES;
   const signedOut = auth.status === 'signed-out';
-  const { status: shownStatus, note } = asking ? shownOf({ status, error }, data) : IDLE;
+  let shown: Pick<LaunchesState, 'status' | 'note'> = IDLE;
+  if (off) shown = OFF;
+  else if (asking) shown = shownOf({ status, error }, data);
+  else if (active && signedIn) shown = UNKNOWN_SHOWN[sources.unknownBecause ?? 'asking'];
+  const { status: shownStatus, note } = shown;
   return useMemo(
     () => (signedOut ? SIGNED_OUT : { launches, status: shownStatus, note }),
     [signedOut, launches, shownStatus, note],

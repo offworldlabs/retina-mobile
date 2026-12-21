@@ -37,6 +37,7 @@ import { look } from '@/features/sky/satellites/orbit';
 import { satelliteGroundPoints } from '@/features/sky/satellites/satelliteMarks';
 import type { Observer } from '@/features/sky/types';
 import { useSatellites } from '@/features/sky/useSatellites';
+import { useSkySources } from '@/features/sky/useSkySources';
 import { useTheme, type Palette } from '@/theme';
 
 import { AircraftSheet, type HistoryControls } from './AircraftSheet';
@@ -136,8 +137,8 @@ const NO_ELEMENTS: readonly SatelliteElements[] = [];
 const NO_BALLOONS: readonly SkyBalloon[] = [];
 
 // The states of a balloon or launch source in which its own note is shown over the map: the server
-// has no copy (`available` false), asks to wait, or the request failed. Signed out, idle and
-// loading say nothing.
+// has no copy (`available` false), asks to wait, or the request failed. Signed out, idle, loading
+// and a source the server has switched off say nothing.
 const SOURCE_DOWN: ReadonlySet<string> = new Set(['unavailable', 'limited', 'error']);
 
 const CONTROL_SIZE = 44;
@@ -282,14 +283,15 @@ function useGrantedPlace(active: boolean): Observer | null {
 }
 
 /**
- * The satellites of the element sets on the map, for a signed-in user while `active`: the point
- * below each at the latest step, whether each can be seen from the phone's `place` (unknown without
- * it), and the height of one above the ground at that step.
+ * The satellites of `elements` on the map: the point below each at the latest step, moved on while
+ * `drawn`, whether each can be seen from the phone's `place` (unknown without it), and the height
+ * of one above the ground at that step.
  */
-function useMapSatellites(active: boolean, signedIn: boolean, place: Observer | null) {
-  const loaded = useSatellites(active && signedIn);
-  const elements = signedIn ? loaded.elements : NO_ELEMENTS;
-  const drawn = active && elements.length > 0;
+function useMapSatellites(
+  elements: readonly SatelliteElements[],
+  drawn: boolean,
+  place: Observer | null,
+) {
   const at = useSatelliteClock(drawn);
   const points = useMemo(
     () => satelliteGroundPoints(elements, place ?? ANY_PLACE, at),
@@ -808,7 +810,8 @@ function SourceNote({ text, testID }: { text: string; testID: string }) {
  * satellite, moved on every few seconds while the map is on screen; a tap on one with no aircraft
  * over it opens its card instead. With the location permission already granted, the same user also
  * sees the weather balloons near the phone and the launch pads within 1000 km of it, each opening
- * its own card; a short line for each of the two sources says when it is down.
+ * its own card, for the sources the server has switched on; a short line for each of the two says
+ * when it is down.
  */
 export function LiveMap() {
   const { scheme, colors, spacing } = useTheme();
@@ -819,11 +822,18 @@ export function LiveMap() {
   const access = useSearchAccess();
   const { state: auth } = useAuth();
   const signedIn = auth.status === 'signed-in';
-  // The sky objects are for a signed-in user, and asked for only while the map is on screen. The
-  // phone's place is read once for all of them, and only when the permission is already granted.
+  // The sky objects are for a signed-in user, and asked for only while the map is on screen: the
+  // satellites at once, the balloons and the launches only once the server says it has them on.
   const skyActive = focused && foreground && signedIn;
-  const place = useGrantedPlace(skyActive);
-  const satellites = useMapSatellites(focused && foreground, signedIn, place);
+  const sources = useSkySources(skyActive);
+  const loaded = useSatellites(skyActive);
+  const elements = signedIn ? loaded.elements : NO_ELEMENTS;
+  const satellitesDrawn = skyActive && elements.length > 0;
+  // The phone's place is read once for all of them, only when the permission is already granted,
+  // and only while one of them needs it: satellites to draw, or balloons or launches switched on.
+  const needsPlace = satellitesDrawn || sources.balloons === 'on' || sources.launches === 'on';
+  const place = useGrantedPlace(needsPlace);
+  const satellites = useMapSatellites(elements, satellitesDrawn, place);
   const balloons = useBalloons(place, skyActive);
   // Without the place no pad can be measured, so the launches are not asked for either.
   const launches = useLaunches(skyActive && place !== null);

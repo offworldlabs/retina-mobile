@@ -2051,6 +2051,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/sky/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sky Sources
+         * @description Which sky sources this server has switched on.
+         *
+         *     The app asks only the sources that are on, and never sends a place to one
+         *     that is off. It costs no rate and touches no database or upstream.
+         */
+        get: operations["sky_sources_api_auth_me_sky_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -4929,6 +4952,15 @@ export interface components {
             /** Satellites */
             satellites: components["schemas"]["SatelliteElements"][];
         };
+        /** SkySources */
+        SkySources: {
+            /** Satellites */
+            satellites: boolean;
+            /** Balloons */
+            balloons: boolean;
+            /** Launches */
+            launches: boolean;
+        };
         /**
          * Track
          * @description One confirmed track, sent on every frame it is alive.
@@ -7713,6 +7745,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SkyLaunchesAnswer"];
+                };
+            };
+        };
+    };
+    sky_sources_api_auth_me_sky_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkySources"];
                 };
             };
         };

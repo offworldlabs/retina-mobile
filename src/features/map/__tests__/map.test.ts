@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement, Fragment, type ReactElement } from 'react';
-import { BackHandler } from 'react-native';
+import { AppState, BackHandler } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot, type TestNode } from 'test-renderer';
 
@@ -73,6 +73,16 @@ jest.mock('@maplibre/maplibre-react-native', () => {
     Images: () => null,
   };
 });
+
+// Every read of the phone's place, counted: the permission, the last known place and a new fix.
+const mockPlaceReads = { permission: 0, lastKnown: 0, fix: 0 };
+jest.mock('expo-location', () => ({
+  getLastKnownPositionAsync: async () => ((mockPlaceReads.lastKnown += 1), null),
+}));
+jest.mock('@/features/alerts/location', () => ({
+  readLocationPermission: async () => ((mockPlaceReads.permission += 1), 'granted'),
+  currentPlace: async () => ((mockPlaceReads.fix += 1), { lat: -37.5, lon: -30.0 }),
+}));
 
 const mockAuth = { status: 'signed-in' };
 jest.mock('@/auth', () => ({
@@ -681,6 +691,52 @@ test('writes each launch time on the pad card only as precisely as it is known',
   expect(row('to-the-day')).toContain('Mon 21 Dec 2026');
   expect(row('to-the-day')).not.toMatch(/\d{2}:\d{2}/);
   await act(async () => root.unmount());
+});
+
+test('reads no place, asks for no balloons or launches and notes neither while the server has them off', async () => {
+  jest.useFakeTimers();
+  Object.defineProperty(AppState, 'currentState', { value: 'active', configurable: true });
+  const asked: string[] = [];
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const path = new URL((input as Request).url).pathname;
+    asked.push(path);
+    const answers: Record<string, object> = {
+      '/api/auth/me/sky/sources': { satellites: false, balloons: false, launches: false },
+      '/api/auth/me/sky/satellites': {
+        available: false,
+        stale: false,
+        fetched_at: null,
+        source: 'CelesTrak',
+        satellites: [],
+      },
+    };
+    const body = JSON.stringify(answers[path] ?? {});
+    const headers = { 'Content-Type': 'application/json' };
+    return new Response(body, { status: path in answers ? 200 : 404, headers });
+  });
+  const root = createRoot();
+  const frame = { x: 0, y: 0, width: 390, height: 844 };
+  const metrics = { frame, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
+  const map = createElement(
+    QueryClientProvider,
+    { client: new QueryClient() },
+    createElement(LiveMap),
+  );
+  await act(async () =>
+    root.render(createElement(SafeAreaProvider, { initialMetrics: metrics }, map)),
+  );
+  // Three minutes with the map open.
+  for (let i = 0; i < 18; i++) await act(() => jest.advanceTimersByTimeAsync(10_000));
+  const notes = root.container.queryAll((node) =>
+    ['map-note-balloons', 'map-note-launches'].includes(node.props.testID),
+  );
+  const skyAsks = asked.filter((path) => path.startsWith('/api/auth/me/sky/')).sort();
+  await act(async () => root.unmount());
+  jest.restoreAllMocks();
+
+  expect(mockPlaceReads).toEqual({ permission: 0, lastKnown: 0, fix: 0 });
+  expect(skyAsks).toEqual(['/api/auth/me/sky/satellites', '/api/auth/me/sky/sources']);
+  expect(notes).toEqual([]);
 });
 
 describe('the entries to the sky view', () => {

@@ -11,9 +11,11 @@ import {
 import { useAuth } from '@/auth';
 
 import type { Observer } from '../types';
+import { useSkySources } from '../useSkySources';
 
+/** `off`: the server has weather balloons switched off, so they are never asked for. */
 export type BalloonsStatus =
-  'idle' | 'signed-out' | 'loading' | 'ready' | 'unavailable' | 'limited' | 'error';
+  'idle' | 'signed-out' | 'loading' | 'ready' | 'unavailable' | 'off' | 'limited' | 'error';
 
 export type BalloonsState = {
   /**
@@ -49,6 +51,15 @@ const FAILED_NOTE = 'Could not load weather balloons.';
 
 const NO_BALLOONS: readonly SkyBalloon[] = [];
 const IDLE = { status: 'idle', note: null } as const;
+// A source switched off reads like one with no data, so the sky view says so as it does for the
+// satellites; the map shows nothing for it.
+const OFF = { status: 'off', note: UNAVAILABLE_NOTE } as const;
+// What the screen says while the server has not told whether it has balloons on.
+const UNKNOWN_SHOWN = {
+  asking: { status: 'loading', note: null },
+  failed: { status: 'error', note: FAILED_NOTE },
+  refused: { status: 'error', note: SIGNED_OUT_NOTE },
+} as const;
 const SIGNED_OUT: BalloonsState = {
   balloons: NO_BALLOONS,
   attribution: null,
@@ -119,9 +130,11 @@ function shownOf(
 /**
  * The live weather balloons near the phone, from the server, in one cache that the sky view and
  * the live map share, kept for 5 min after the last of them lets go. A request goes only while
- * `active`, signed in and with a `place`, at most one at a time, and only when `nextRequestAt`
- * allows it: a screen that stays open asks again when the answer turns 60 s old, and a place that
- * arrives while a request is due sends it at once. Without a place the hook is idle. The place
+ * `active`, signed in, with the balloons switched on on the server (useSkySources) and with a
+ * `place`, at most one at a time, and only when `nextRequestAt` allows it: a screen that stays
+ * open asks again when the answer turns 60 s old, and a place or a switch turned on that arrives
+ * while a request is due sends it at once. Switched off, nothing is asked and no place is needed;
+ * until the server has said, nothing is asked either. Without a place the hook is idle. The place
  * goes in the request body only, the latest one given read as the request goes, so a moving phone
  * asks about where it is without restarting anything. With the app in the background nothing is
  * asked; coming back asks if a request has fallen due. A failure keeps the balloons of the last
@@ -130,7 +143,9 @@ function shownOf(
 export function useBalloons(place: Observer | null, active: boolean): BalloonsState {
   const { state: auth } = useAuth();
   const queryClient = useQueryClient();
-  const askingAbout = active && auth.status === 'signed-in' ? place : null;
+  const sources = useSkySources(active);
+  const signedIn = auth.status === 'signed-in';
+  const askingAbout = active && signedIn && sources.balloons === 'on' ? place : null;
   const asking = askingAbout !== null;
   const appRetry = queryClient.getDefaultOptions().queries?.retry;
   const [screen] = useState(() => Symbol('balloons'));
@@ -178,10 +193,17 @@ export function useBalloons(place: Observer | null, active: boolean): BalloonsSt
     return () => clearTimeout(timer);
   }, [asking, dueAt, queryClient, refetch]);
 
-  const balloons = data?.available ? data.balloons : NO_BALLOONS;
-  const attribution = data?.attribution ?? null;
+  const off = sources.balloons === 'off';
+  const balloons = data?.available && !off ? data.balloons : NO_BALLOONS;
+  const attribution = off ? null : (data?.attribution ?? null);
   const signedOut = auth.status === 'signed-out';
-  const { status: shownStatus, note } = asking ? shownOf({ status, error }, data) : IDLE;
+  let shown: Pick<BalloonsState, 'status' | 'note'> = IDLE;
+  if (off) shown = OFF;
+  else if (asking) shown = shownOf({ status, error }, data);
+  else if (active && signedIn && place !== null) {
+    shown = UNKNOWN_SHOWN[sources.unknownBecause ?? 'asking'];
+  }
+  const { status: shownStatus, note } = shown;
   return useMemo(
     () => (signedOut ? SIGNED_OUT : { balloons, attribution, status: shownStatus, note }),
     [signedOut, balloons, attribution, shownStatus, note],

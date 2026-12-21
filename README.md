@@ -155,9 +155,9 @@ The app asks for it when live alerts are turned on, when "Use my current locatio
 
 The sky view asks for the camera only when it opens, to show the sky behind the labels.
 No photo or video is taken, stored or sent.
-Location and the motion sensors are read in the foreground only, while the view is open. Location places aircraft, the alerted object, satellites, the Moon, the planets and the stars, and is never stored. It is sent in request bodies only, and only for aircraft, weather balloons and the alerted object: satellites, rocket launches, the Moon, the planets and the stars need no place in the request.
+Location and the motion sensors are read in the foreground only, while the view is open. Location places aircraft, the alerted object, satellites, the Moon, the planets and the stars, and is never stored. It is sent in request bodies only, and only for aircraft, weather balloons (while the server has them switched on) and the alerted object: satellites, rocket launches, the Moon, the planets and the stars need no place in the request.
 
-The passes list reads the location the same way, only while it is open, and works out the passes on the phone. The satellite data is fetched with a request that carries no place. The live map uses the location only if it is already allowed (it never asks), to mark which satellites are visible now, to ask the server for the weather balloons near it (the place goes in the request body only, never a URL) and to find the launch pads within 1000 km. It is never stored.
+The passes list reads the location the same way, only while it is open, and works out the passes on the phone. The satellite data is fetched with a request that carries no place. The live map uses the location only if it is already allowed (it never asks), to mark which satellites are visible now, to ask the server for the weather balloons near it (the place goes in the request body only, never a URL) and to find the launch pads within 1000 km. It reads it only while it has satellites to draw or the server has balloons or launches switched on. It is never stored.
 
 ## Sky objects data
 
@@ -190,6 +190,9 @@ Rocket launches are upcoming launches from Launch Library 2 by The Space Devs (`
 The RETINA server answers `GET /api/auth/me/sky/launches`, with no place sent, and fetches from Launch Library 2 at most once every 15 minutes.
 
 The app asks while the sky view or the live map is open and the user is signed in.
+First it reads `GET /api/auth/me/sky/sources`, which says which sources the server has switched on and carries no place. It reads it again every 15 min while the sky view or the map is open, and 60 s after a failed request. A server without that route counts as having every source off.
+A source that is switched off is never asked for, and the phone's place is never read or sent for it. The sky view says "Weather balloons are not available right now." or "Rocket launches are not available right now." for it, and the map shows nothing.
+Until the server has said, neither is asked for. If that request fails, the sky view says "Could not load weather balloons." and "Could not load rocket launches.", and so does the map once it knows the phone's place.
 Balloons are asked for every 60 s, and only once the phone's place is known. Launches are asked for every 15 min.
 A rate limit is waited out, for at least 30 s. An ended session stops the asking.
 
@@ -214,7 +217,7 @@ The status is written in words: Go is "Go for launch", TBC "To be confirmed", TB
 
 When the server says the data is not available or the request fails, a note says so, one per source.
 The sky view shows "Sign in to see weather balloons.", "Weather balloons are not available right now.", "Too many requests for weather balloons. Trying again shortly." and "Could not load weather balloons.", and the same four for rocket launches: "Sign in to see rocket launches.", "Rocket launches are not available right now.", "Too many requests for rocket launches. Trying again shortly." and "Could not load rocket launches.".
-The live map shows a source's note while the server has no data for it, asks to wait, or the request failed. That includes "Sign in to see weather balloons." and "Sign in to see rocket launches." when the server ends the session. The test ids are `map-note-balloons` and `map-note-launches`.
+The live map shows a source's note while the server has no data for it, asks to wait, or the request failed, and none for a source that is switched off. That includes "Sign in to see weather balloons." and "Sign in to see rocket launches." when the server ends the session. The test ids are `map-note-balloons` and `map-note-launches`.
 
 Test ids: the sky view marks are `sky-body-balloon-<serial>` and `sky-body-launch-<id>`, and their labels are `sky-label-body-<id>`.
 On the map, `map-balloon-sheet` has the accessibility label "Weather balloon details". It shows the serial, "Weather balloon" with its type when known, "Height above sea level: 20.0 km", "Vertical speed: rising at 5.1 m/s" (or falling at, level, unknown), "Last report: just now" or "N min ago", and the attribution line `map-balloon-attribution`.

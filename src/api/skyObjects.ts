@@ -1,6 +1,7 @@
 import { isRecord } from './auth';
 import { api, type ApiClient } from './client';
-import { InvalidResponseError } from './errors';
+import { HttpError, InvalidResponseError } from './errors';
+import type { components } from './schema.gen';
 
 const TEXT_KEYS = ['OBJECT_NAME', 'OBJECT_ID', 'EPOCH', 'CLASSIFICATION_TYPE'] as const;
 const WHOLE_KEYS = ['EPHEMERIS_TYPE', 'NORAD_CAT_ID', 'ELEMENT_SET_NO', 'REV_AT_EPOCH'] as const;
@@ -334,4 +335,37 @@ export async function fetchSkyLaunches(
     );
   }
   return answer;
+}
+
+/** Which sky sources the server has switched on: true for each one it fetches and answers. */
+export type SkySources = components['schemas']['SkySources'];
+
+const SOURCES_PATH = '/api/auth/me/sky/sources';
+// A server from before it could tell which sources are on is asked for none of them.
+const NONE_ON: SkySources = { satellites: false, balloons: false, launches: false };
+
+/**
+ * Which sky sources the server has switched on, with a bare GET: no body and no place. A server
+ * without the route (404) reads as every source off; any other refusal (401, 429 with its
+ * Retry-After) is thrown as it is.
+ */
+export async function fetchSkySources(
+  signal?: AbortSignal,
+  client: ApiClient = api,
+): Promise<SkySources> {
+  const data: unknown = await client.get(SOURCES_PATH, { signal }).catch((error: unknown) => {
+    if (error instanceof HttpError && error.status === 404) return NONE_ON;
+    throw error;
+  });
+  if (
+    !isRecord(data) ||
+    typeof data.satellites !== 'boolean' ||
+    typeof data.balloons !== 'boolean' ||
+    typeof data.launches !== 'boolean'
+  ) {
+    throw new InvalidResponseError(
+      `GET ${SOURCES_PATH}: expected { satellites, balloons, launches }`,
+    );
+  }
+  return { satellites: data.satellites, balloons: data.balloons, launches: data.launches };
 }
