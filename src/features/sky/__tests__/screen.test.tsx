@@ -1,7 +1,7 @@
 /// <reference types="jest" />
 import { useIsFocused } from 'expo-router';
 import { act, createElement } from 'react';
-import { AccessibilityInfo, Platform } from 'react-native';
+import { AccessibilityInfo, Dimensions, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 
@@ -399,5 +399,52 @@ test('identify says so when nothing is near the centre of the view', async () =>
   await turnIdentifyOn();
   expect(texts()).toContain('Nothing near the centre of the view.');
   expect(find((node) => ROW.test(String(node.props.testID)))).toHaveLength(0);
+  now.mockRestore();
+});
+
+test('at the largest text size the controls scroll in bands clear of each other, and identify opens between them', async () => {
+  // A 390 x 844 point iPhone at the largest accessibility size, with the stacks as tall as they
+  // measured there: 574 points from the top edge and 629 from the bottom one.
+  const window = jest
+    .spyOn(Dimensions, 'get')
+    .mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 3.571 });
+  const frame = { x: 0, y: 0, width: 390, height: 844 };
+  const insets = { top: 47, left: 0, right: 0, bottom: 34 };
+  // Midday for the default observer, looking where nothing is near the centre.
+  const now = jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-10T10:00:00Z'));
+  pointAt({ azimuth: 90, elevation: 45, roll: 0 });
+  const screen = createElement(SkyScreen, { alertId: null });
+  await act(async () =>
+    root.render(createElement(SafeAreaProvider, { initialMetrics: { frame, insets } }, screen)),
+  );
+  const closest = (label: string, match: (node: { type: string; props: any }) => boolean) => {
+    let node: typeof root.container | null = labelled(label)[0];
+    while (node !== null && !match(node)) node = node.parent;
+    return node?.props;
+  };
+  const layout = (props: Record<string, any> | undefined, height: number) =>
+    act(async () => props?.onLayout({ nativeEvent: { layout: { ...frame, height } } }));
+  const stack = (label: string) => closest(label, (node) => node.props.onLayout !== undefined);
+  await layout(stack('Close sky view'), 574);
+  await layout(stack('Identify a light'), 629);
+  await layout(byId('sky-canvas')[0].props, 844);
+
+  // The sky keeps a third, 281.33 points; the bands share the rest: 47 to 281.33 and 562.67 to 810.
+  const band = (label: string) => closest(label, (node) => node.type === 'RCTScrollView')?.style;
+  const edges = { position: 'absolute', left: 0, right: 0 };
+  expect(band('Close sky view')).toEqual({ ...edges, top: 47, maxHeight: expect.closeTo(234.33) });
+  for (const label of ['Satellite passes', 'Identify a light', SENSORS]) {
+    expect(band(label)).toEqual({ ...edges, bottom: 34, maxHeight: expect.closeTo(247.33) });
+  }
+
+  await turnIdentifyOn();
+  const panel = byId('sky-identify');
+  expect(texts(panel[0])).toEqual(['Nothing near the centre of the view.']);
+  // A gap below the top band and above the bottom one leaves the panel 265.33 points.
+  expect(panel[0].parent?.props.style).toMatchObject({
+    top: expect.closeTo(289.33),
+    bottom: expect.closeTo(289.33),
+  });
+  window.mockRestore();
   now.mockRestore();
 });

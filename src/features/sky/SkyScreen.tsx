@@ -1,12 +1,14 @@
 import { useIsFocused, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   AccessibilityInfo,
+  ScrollView,
   Switch,
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
+  type ScrollViewInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -63,6 +65,12 @@ const NO_VIEW: ViewSummary = {
   objectInView: false,
   hint: null,
 };
+/**
+ * The least room kept between the two stacks of controls at the default text size: a 44 point
+ * identify row with the panel's padding and border, and a gap above and below the panel. It grows
+ * with the text, up to a third of the canvas.
+ */
+const SKY_ROOM = 86;
 /** How far one press of a look button turns the manual view. */
 const LOOK_STEP = 15;
 const LOOKS = [
@@ -102,6 +110,81 @@ function useThrottled<T>(
   }, [value, shown, active, intervalMs, same]);
 
   return shown;
+}
+
+/**
+ * How far each stack of controls may reach from its edge within `room`: as far as it needs while
+ * both fit, otherwise half of `room` each, a stack that needs less leaving the rest to the other.
+ */
+function stackLimits(room: number, top: number, bottom: number) {
+  const half = room / 2;
+  return { top: Math.max(half, room - bottom), bottom: Math.max(half, room - top) };
+}
+
+/**
+ * The controls along one edge of the sky view, clear of that edge's safe area inset. Without a
+ * `limit` they lie over the sky, which takes the touches between them. With one, the points they
+ * may take from the edge, inset included, they scroll in a band no taller than that, which a new
+ * `startKey` scrolls back to its start. `onHeight` gets the height they need, inset included.
+ */
+function ControlStack({
+  edge,
+  limit,
+  startKey,
+  onHeight,
+  children,
+}: {
+  edge: 'top' | 'bottom';
+  limit: number | null;
+  startKey?: string | null;
+  onHeight: (height: number) => void;
+  children: ReactNode;
+}) {
+  const { spacing } = useTheme();
+  const insets = useSafeAreaInsets();
+  const scroll = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    scroll.current?.scrollTo({ y: 0 });
+  }, [startKey]);
+
+  const top = edge === 'top';
+  const inset = top ? insets.top : insets.bottom;
+  const from = (offset: number) => (top ? { top: offset } : { bottom: offset });
+  const padFrom = (padding: number) => (top ? { paddingTop: padding } : { paddingBottom: padding });
+  const sides = {
+    paddingLeft: insets.left + spacing.lg,
+    paddingRight: insets.right + spacing.lg,
+    gap: spacing.md,
+  };
+  if (limit === null) {
+    return (
+      <View
+        pointerEvents="box-none"
+        onLayout={(event) => onHeight(event.nativeEvent.layout.height)}
+        style={{
+          position: 'absolute',
+          ...from(0),
+          left: 0,
+          right: 0,
+          ...padFrom(inset + spacing.lg),
+          ...sides,
+        }}
+      >
+        {children}
+      </View>
+    );
+  }
+  return (
+    <ScrollView
+      ref={scroll}
+      onContentSizeChange={(_, height) => onHeight(height + inset)}
+      alwaysBounceVertical={false}
+      style={{ position: 'absolute', ...from(inset), left: 0, right: 0, maxHeight: limit - inset }}
+      contentContainerStyle={{ ...padFrom(spacing.lg), ...sides }}
+    >
+      {children}
+    </ScrollView>
+  );
 }
 
 /** Text over the camera image, on its own dark pill: it must read in light mode too. */
@@ -278,8 +361,10 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
   const pointing = sensorsOn && attitude.pointing ? attitude.pointing : manual.pointing;
 
   const [size, setSize] = useState({ width: 0, height: 0 });
-  const [topHeight, setTopHeight] = useState(0);
-  const [bottomHeight, setBottomHeight] = useState(0);
+  // The heights the two stacks of controls need, and the text size and canvas they last overflowed.
+  const [topNeed, setTopNeed] = useState(0);
+  const [bottomNeed, setBottomNeed] = useState(0);
+  const [crowdedAt, setCrowdedAt] = useState<string | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [identifying, setIdentifying] = useState(false);
   const [panelHeight, setPanelHeight] = useState(0);
@@ -314,11 +399,23 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
     [],
   );
 
+  const { fontScale } = useWindowDimensions();
+  // The stacks leave SKY_ROOM, grown with the text, between them. Once they need more than the rest
+  // of the canvas, each scrolls in a band, and keeps it at that text size and canvas, so a readout
+  // that wraps onto a line more or fewer does not move the controls in and out of their bands.
+  const stackRoom = size.height - Math.min(size.height / 3, SKY_ROOM * fontScale);
+  const fitKey = `${fontScale} ${size.width}x${size.height}`;
+  const overflowing = size.height > 0 && topNeed + bottomNeed > stackRoom;
+  if (overflowing && crowdedAt !== fitKey) setCrowdedAt(fitKey);
+  const limits =
+    overflowing || crowdedAt === fitKey ? stackLimits(stackRoom, topNeed, bottomNeed) : null;
+  // What each stack takes from its edge, as the identify panel and the arrows see it.
+  const topHeight = limits === null ? topNeed : Math.min(topNeed, limits.top);
+  const bottomHeight = limits === null ? bottomNeed : Math.min(bottomNeed, limits.bottom);
   // The arrow's text hangs below its chevron, so the bottom needs the text's height (two lines at
   // the scaled font size) as well; the other edges only need the chevron's.
-  const { fontScale } = useWindowDimensions();
   const arrowTextHeight = Math.ceil(2 * 14 * 1.25 * Math.min(fontScale, 1.6) + 12);
-  // The stacks' padding already holds the top and bottom insets, so their heights include them.
+  // The stacks' heights include the top and bottom insets.
   // The identify panel sits a gap above the bottom stack.
   const panelRoom = identifying ? panelHeight + spacing.md : 0;
   const room: Room = {
@@ -382,20 +479,7 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
       </CameraBackdrop>
       {identifying && view ? <IdentifyReticle view={view} /> : null}
 
-      <View
-        pointerEvents="box-none"
-        onLayout={(event) => setTopHeight(event.nativeEvent.layout.height)}
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          paddingTop: insets.top + spacing.lg,
-          paddingLeft: insets.left + spacing.lg,
-          paddingRight: insets.right + spacing.lg,
-          gap: spacing.md,
-        }}
-      >
+      <ControlStack edge="top" limit={limits?.top ?? null} onHeight={setTopNeed}>
         <View
           pointerEvents="box-none"
           style={{
@@ -447,7 +531,7 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
             />
           </View>
         ) : null}
-      </View>
+      </ControlStack>
 
       {/* Between the two stacks, in the safe area, resting on the bottom one. Read after the top
           stack and before the controls, as it is seen. */}
@@ -475,19 +559,12 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
         </View>
       ) : null}
 
-      <View
-        pointerEvents="box-none"
-        onLayout={(event) => setBottomHeight(event.nativeEvent.layout.height)}
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          paddingBottom: insets.bottom + spacing.lg,
-          paddingLeft: insets.left + spacing.lg,
-          paddingRight: insets.right + spacing.lg,
-          gap: spacing.md,
-        }}
+      {/* A newly selected mark's details open at the top of the bottom band, so it scrolls there. */}
+      <ControlStack
+        edge="bottom"
+        limit={limits?.bottom ?? null}
+        startKey={selectedKey}
+        onHeight={setBottomNeed}
       >
         {selected === null ? null : (
           <MarkDetails mark={selected} closestRangeM={marks.closestRangeM} onClose={deselect} />
@@ -509,7 +586,7 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
           />
         </View>
         <SensorsCard on={sensorsOn} missing={missing} onChange={toggleSensors} />
-      </View>
+      </ControlStack>
     </View>
   );
 }
