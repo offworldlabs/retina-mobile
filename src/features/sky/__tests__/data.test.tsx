@@ -480,6 +480,22 @@ test('places the Moon where JPL DE421 puts it on a dark night, alongside the sat
 
 const ATTRIBUTION = 'Radiosonde data from SondeHub, CC BY-SA 2.0';
 const SOURCE = 'Launch Library 2 (The Space Devs)';
+// A made-up launch from a made-up pad 130 km from the made-up place the tests below look up from.
+const LAUNCH = {
+  id: 'b3c1d2e4-0000-4000-8000-000000000001',
+  name: 'Test Rocket | Demo 1',
+  net: '2026-12-21T14:32:00Z',
+  net_precision: 'Minute',
+  window_start: '2026-12-21T14:32:00Z',
+  window_end: '2026-12-21T16:32:00Z',
+  status: 'Go',
+  pad_name: 'Demo Pad',
+  pad_lat: -36.4,
+  pad_lon: -29.5,
+  location_name: 'Made-up Range',
+  rocket: 'Test Rocket',
+  mission_orbit: 'Low Earth Orbit',
+};
 // The server with every sky source on, no satellites, and the given answers for the balloons and
 // the launches.
 const serveFeeds = (balloons: Response, launches: Response) =>
@@ -513,25 +529,10 @@ test('places a weather balloon and a rocket launch from the server among the sky
     heading_deg: 90,
     time: '2026-12-21T14:19:00Z',
   };
-  const launch = {
-    id: 'b3c1d2e4-0000-4000-8000-000000000001',
-    name: 'Test Rocket | Demo 1',
-    net: '2026-12-21T14:32:00Z',
-    net_precision: 'Minute',
-    window_start: '2026-12-21T14:32:00Z',
-    window_end: '2026-12-21T16:32:00Z',
-    status: 'Go',
-    pad_name: 'Demo Pad',
-    pad_lat: -36.4,
-    pad_lon: -29.5,
-    location_name: 'Made-up Range',
-    rocket: 'Test Rocket',
-    mission_orbit: 'Low Earth Orbit',
-  };
   const available = { available: true, stale: false, fetched_at: '2026-12-21T14:19:10Z' };
   serveFeeds(
     json({ ...available, attribution: ATTRIBUTION, balloons: [balloon] }),
-    json({ ...available, source: SOURCE, launches: [launch] }),
+    json({ ...available, source: SOURCE, launches: [LAUNCH] }),
   );
   await show(
     createElement(
@@ -547,6 +548,41 @@ test('places a weather balloon and a rocket launch from the server among the sky
   const caption = (id: string) => view.bodies.marks.find((mark) => mark.id === id)?.caption;
   expect(caption('balloon-T1234567')).toBe('Weather balloon, 20.0 km, rising');
   expect(caption('launch-b3c1d2e4-0000-4000-8000-000000000001')).toBe('Launch in 13 min');
+});
+
+test('asks again a minute after a stale launches answer, and stops counting down to a launch put on hold since', async () => {
+  jest.setSystemTime(new Date('2026-12-21T14:19:30Z'));
+  const launchAsks = () => sent.filter((request) => request.url.endsWith('/sky/launches')).length;
+  // The first ask after a quiet morning gets the copy fetched at 06:00, marked stale, while the
+  // server refreshes it; every later ask gets the refreshed copy, in which the launch is on hold.
+  const stale = { stale: true, fetched_at: '2026-12-21T06:00:00Z', launches: [LAUNCH] };
+  const onHold = { ...LAUNCH, status: 'Hold' };
+  const held = { stale: false, fetched_at: '2026-12-21T14:19:32Z', launches: [onHold] };
+  const none = { available: false, stale: false, fetched_at: null, source: 'CelesTrak' };
+  serve((request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/auth/me/sky/sources') {
+      return json({ satellites: false, balloons: false, launches: true });
+    }
+    if (path !== '/api/auth/me/sky/launches') return json({ ...none, satellites: [] });
+    return json({ available: true, source: SOURCE, ...(launchAsks() === 1 ? stale : held) });
+  });
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  await pass(1);
+  await settle();
+  const caption = () => view.bodies.marks.find((mark) => mark.category === 'launch')?.caption;
+  expect(caption()).toBe('Launch in 13 min');
+  await pass(2 * 60_000);
+  await settle();
+  expect(launchAsks()).toBe(2);
+  expect(caption()).toBeUndefined();
 });
 
 test('says when weather balloons and rocket launches are not available, without breaking the view', async () => {

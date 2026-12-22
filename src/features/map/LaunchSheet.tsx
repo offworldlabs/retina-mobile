@@ -29,7 +29,8 @@ function LaunchRow({ launch, first }: { launch: SkyLaunch; first: boolean }) {
     >
       <ThemedText variant="heading">{launch.name}</ThemedText>
       {/* Only as exact as Launch Library 2 knows it: a clock time for a launch known to the
-          minute, otherwise the hour, day, month, quarter or year in words. */}
+          minute, "around" its time for one known to the hour, otherwise the day, week, month,
+          quarter, half or year in words. */}
       <ThemedText variant="body">{launchTimeText(launch)}</ThemedText>
       <ThemedText variant="body" color="secondary">
         {launchStatusText(launch.status)}

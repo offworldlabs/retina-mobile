@@ -32,6 +32,10 @@ const LAUNCHES_KEY = ['sky', 'launches'] as const;
 // The server fetches Launch Library 2 at most once every 15 min (its free tier allows 15 requests
 // an hour), so asking it more often would only return the same copy.
 const REFRESH_MS = 15 * 60_000;
+// A copy the server marks stale is over an hour old, and the server starts refreshing it as it
+// answers; the new copy lands within seconds, so it is asked for this soon instead. While the
+// server cannot refresh, each of these asks reads its stored copy again and nothing upstream.
+const STALE_WAIT_MS = 60_000;
 // The list outlives every screen that reads it for an hour.
 const KEEP_MS = 60 * 60_000;
 // A rate limit is waited out for at least this long, even when Retry-After asks for less.
@@ -63,6 +67,7 @@ const SIGNED_OUT: LaunchesState = {
 
 type Attempt = {
   status: 'pending' | 'success' | 'error';
+  data: SkyLaunchesAnswer | undefined;
   error: Error | null;
   dataUpdatedAt: number;
   errorUpdatedAt: number;
@@ -71,14 +76,19 @@ type Attempt = {
 const isRateLimit = (error: unknown): error is HttpError =>
   error instanceof HttpError && error.status === 429;
 
+/** How long an answer is used before the launches are asked for again. */
+const answerLastsMs = (answer: SkyLaunchesAnswer | undefined) =>
+  answer?.available && answer.stale ? STALE_WAIT_MS : REFRESH_MS;
+
 /**
  * When the next request may go, from how the last one ended: at once before the first answer,
- * 15 min after an answer or a failure, after the Retry-After of a rate limit (30 s at least), and
- * never after a refused session, which ends it and so clears the cache with everything in it.
+ * 60 s after an answer with launches the server marked stale, 15 min after any other answer or a
+ * failure, after the Retry-After of a rate limit (30 s at least), and never after a refused
+ * session, which ends it and so clears the cache with everything in it.
  */
-function nextRequestAt({ status, error, dataUpdatedAt, errorUpdatedAt }: Attempt): number {
+function nextRequestAt({ status, data, error, dataUpdatedAt, errorUpdatedAt }: Attempt): number {
   if (status === 'pending') return 0;
-  if (status === 'success') return dataUpdatedAt + REFRESH_MS;
+  if (status === 'success') return dataUpdatedAt + answerLastsMs(data);
   if (error instanceof UnauthorizedError) return Number.POSITIVE_INFINITY;
   if (isRateLimit(error)) {
     return errorUpdatedAt + Math.max(error.retryAfterMs ?? 0, MIN_LIMITED_WAIT_MS);
@@ -107,10 +117,10 @@ function shownOf(
  * share, kept for an hour after the last of them lets go. A request goes only while `active`,
  * signed in and with the launches switched on on the server (useSkySources), at most one at a
  * time, and only when `nextRequestAt` allows it: a screen opening on an answer younger than 15 min
- * asks nothing, and one that stays open asks again when the answer turns 15 min old. Switched off,
- * nothing is asked and there is no note; until the server has said, nothing is asked either. With
- * the app in the background nothing is asked; coming back asks if a request has fallen due. A
- * failure keeps the launches of the last good answer.
+ * (60 s for a stale one) asks nothing, and one that stays open asks again once it is that old.
+ * Switched off, nothing is asked and there is no note; until the server has said, nothing is asked
+ * either. With the app in the background nothing is asked; coming back asks if a request has
+ * fallen due. A failure keeps the launches of the last good answer.
  */
 export function useLaunches(active: boolean): LaunchesState {
   const { state: auth } = useAuth();
@@ -125,7 +135,9 @@ export function useLaunches(active: boolean): LaunchesState {
     queryFn: ({ signal }) => fetchSkyLaunches(signal),
     // Every fetch TanStack starts by itself (mount, focus, reconnect, turning on) goes through here.
     enabled: (cached) => asking && Date.now() >= nextRequestAt(cached.state),
-    staleTime: REFRESH_MS,
+    // Fresh exactly as long as the answer is used, so a screen opening or the app coming back
+    // after a stale answer has run out asks at once.
+    staleTime: (cached) => answerLastsMs(cached.state.data),
     gcTime: KEEP_MS,
     // A rate limit waits for its own schedule and a refused session is not asked again; any other
     // failure keeps the client's retries.
@@ -137,7 +149,7 @@ export function useLaunches(active: boolean): LaunchesState {
     },
   });
   const { data, error, status, dataUpdatedAt, errorUpdatedAt, refetch } = query;
-  const dueAt = nextRequestAt({ status, error, dataUpdatedAt, errorUpdatedAt });
+  const dueAt = nextRequestAt({ status, data, error, dataUpdatedAt, errorUpdatedAt });
 
   // The one request that falls due with time instead of with an event. In the background it waits
   // for the focus refetch, which runs only once a request is due. The cache is read again when the

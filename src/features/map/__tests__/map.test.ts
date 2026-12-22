@@ -688,7 +688,7 @@ test('writes each launch time on the pad card only as precisely as it is known',
         ...launchFrom('to-the-minute', 'Made-up Pad A', at, '2026-12-21T14:32:00Z', 'Minute'),
         status: 'Deployed',
       },
-      launchFrom('to-the-hour', 'Made-up Pad A', at, '2026-12-21T14:00:00Z', 'Hour'),
+      launchFrom('to-the-hour', 'Made-up Pad A', at, '2026-12-26T11:40:00Z', 'Hour'),
       launchFrom('to-the-day', 'Made-up Pad A', at, '2026-12-21T00:00:00Z', 'Day'),
       launchFrom('to-the-half-year', 'Made-up Pad A', at, '2027-01-01T00:00:00Z', 'Year Half 1'),
     ],
@@ -703,7 +703,7 @@ test('writes each launch time on the pad card only as precisely as it is known',
 
   expect(row('to-the-minute')).toContain('Mon 21 Dec, 20:02');
   expect(row('to-the-minute')).toContain('Payload deployed');
-  expect(row('to-the-hour')).toContain('Mon 21 Dec, around 19:30');
+  expect(row('to-the-hour')).toContain('Sat 26 Dec, around 17:10');
   expect(row('to-the-day')).toContain('Mon 21 Dec 2026');
   expect(row('to-the-day')).not.toMatch(/\d{2}:\d{2}/);
   expect(row('to-the-half-year')).toContain('January to June 2027');

@@ -41,7 +41,6 @@ const STATUS_WORDS: ReadonlyMap<string, string> = new Map([
 export const HIDDEN_STATUSES: ReadonlySet<string> = new Set(['TBD', 'Hold']);
 
 const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTH_WORDS = [
@@ -87,24 +86,16 @@ function localDayAndClock(at: Date): { day: string; clock: string } {
   };
 }
 
-/**
- * The whole UTC hour nearest to `at`, half past rounding up: the hour a NET known to the hour
- * names. Never rounded on the phone's clock, whose hours start at half past in some zones.
- */
-function nearestUtcHour(at: Date): Date {
-  return new Date(Math.round(at.getTime() / HOUR_MS) * HOUR_MS);
-}
-
 /** '21 Dec 2026', read in UTC. */
 const utcDate = (at: Date) =>
   `${at.getUTCDate()} ${MONTHS[at.getUTCMonth()]} ${at.getUTCFullYear()}`;
 
 /**
  * A launch's time in words that claim no more than Launch Library 2 knows: a clock time only for a
- * NET known to the minute or second; for one known to the hour, 'around' the whole UTC hour it
- * names, read on the phone's clock (14:00 UTC is 'around 19:30' in a +5:30 zone); and only a day,
- * week, month, quarter, half or year for coarser ones. Those are read in UTC: a date-only NET
- * moved into the phone's time zone could fall on the day before.
+ * NET known to the minute or second; for one known to the hour, 'around' its NET on the phone's
+ * clock (11:40 UTC is 'around 17:10' in a +5:30 zone), never rounded to an hour that can fall after
+ * its window; and only a day, week, month, quarter, half or year for coarser ones. Those are read
+ * in UTC: a date-only NET moved into the phone's time zone could fall on the day before.
  */
 export function launchTimeText(launch: Pick<SkyLaunch, 'net' | 'net_precision'>): string {
   const ms = Date.parse(launch.net);
@@ -121,7 +112,7 @@ export function launchTimeText(launch: Pick<SkyLaunch, 'net' | 'net_precision'>)
       return `${day}, ${clock}`;
     }
     case 'Hour': {
-      const { day, clock } = localDayAndClock(nearestUtcHour(at));
+      const { day, clock } = localDayAndClock(at);
       return `${day}, around ${clock}`;
     }
     case 'Day':
