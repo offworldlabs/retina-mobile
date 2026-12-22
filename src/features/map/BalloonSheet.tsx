@@ -1,5 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import type { SkyBalloon } from '@/api';
 import { ThemedText } from '@/components';
@@ -9,6 +9,9 @@ import {
   reportAgeText,
 } from '@/features/sky/balloons/balloonText';
 import { useTheme } from '@/theme';
+
+// The card grows up to this share of the window, then its lines scroll under the serial and Close.
+const MAX_CARD_SHARE = 0.6;
 
 // The age of the last report is written in whole minutes; the card looks at the clock this often
 // while it is open, so the line moves on within this long of each minute.
@@ -48,10 +51,12 @@ export type BalloonSheetProps = {
 /**
  * A weather balloon's card, laid out as the satellite's: its serial, what it is, its height above
  * sea level, whether it is rising or falling, how long ago it last reported, and the data's
- * credit. Every line wraps, whatever the text size.
+ * credit. Every line wraps, whatever the text size; lines that outgrow the card scroll under the
+ * serial and Close.
  */
 export function BalloonSheet({ balloon, attribution, onClose, footer }: BalloonSheetProps) {
   const { colors, spacing, radius } = useTheme();
+  const { height } = useWindowDimensions();
   const age = useReportAge(balloon?.time ?? null);
   if (balloon === null) return null;
   const kind = balloon.type?.trim();
@@ -65,6 +70,7 @@ export function BalloonSheet({ balloon, attribution, onClose, footer }: BalloonS
         accessibilityLabel="Weather balloon details"
         accessibilityViewIsModal={false}
         style={{
+          maxHeight: Math.round(height * MAX_CARD_SHARE),
           gap: spacing.lg,
           padding: spacing.xl,
           borderRadius: radius.md,
@@ -94,7 +100,13 @@ export function BalloonSheet({ balloon, attribution, onClose, footer }: BalloonS
             </ThemedText>
           </Pressable>
         </View>
-        <View style={{ gap: spacing.md }}>
+        {/* Keyed by the serial: another balloon's lines start at the top, while new reports of the
+            same balloon keep the place the lines were scrolled to. */}
+        <ScrollView
+          key={balloon.serial}
+          style={{ flexShrink: 1, flexGrow: 0 }}
+          contentContainerStyle={{ gap: spacing.md }}
+        >
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}>
             {/* The ring as the map draws it; the line beside it says what it is in words. */}
             <View
@@ -125,7 +137,7 @@ export function BalloonSheet({ balloon, attribution, onClose, footer }: BalloonS
               {attribution}
             </ThemedText>
           ) : null}
-        </View>
+        </ScrollView>
         {footer && (
           <View
             style={{
