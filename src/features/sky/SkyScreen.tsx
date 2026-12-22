@@ -29,7 +29,7 @@ import {
 } from './identify/IdentifyPanel';
 import { identifyCandidates } from './identify/rank';
 import { MarkDetails } from './MarkDetails';
-import { markKey, PILL_BACKGROUND, PILL_TEXT } from './MarkView';
+import { markKey, PILL_TEXT } from './MarkView';
 import { SkyNotes } from './SkyNotes';
 import { SkyOverlay } from './SkyOverlay';
 import { StatusBarScrim } from './StatusBarScrim';
@@ -46,6 +46,8 @@ export type SkyScreenProps = { alertId: string | null };
 
 // Behind the camera image, so it is the same dark sky in both colour schemes.
 const CANVAS_BASE = '#050B18';
+// Opaque, so a mark label passing under a HUD pill is covered, not drawn through its text.
+const HUD_BACKGROUND = 'rgb(5, 11, 24)';
 /** Between the arrow's centre and whatever it must clear: the controls, the notes, the edges. */
 const ARROW_CLEARANCE = 48;
 /** How far the arrow's text pill starts below its centre. */
@@ -211,7 +213,7 @@ function PillText({
         paddingHorizontal: spacing.lg,
         paddingVertical: spacing.sm,
         borderRadius: radius.md,
-        backgroundColor: PILL_BACKGROUND,
+        backgroundColor: HUD_BACKGROUND,
       }}
     >
       <ThemedText variant="label" style={{ color: PILL_TEXT }}>
@@ -498,7 +500,7 @@ export function SkyScreen({ alertId }: SkyScreenProps) {
               paddingHorizontal: spacing.lg,
               paddingVertical: spacing.sm,
               borderRadius: radius.md,
-              backgroundColor: PILL_BACKGROUND,
+              backgroundColor: HUD_BACKGROUND,
             }}
           >
             <ThemedText variant="heading" accessibilityRole="header" style={{ color: PILL_TEXT }}>
