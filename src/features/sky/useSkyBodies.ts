@@ -31,9 +31,13 @@ type Answers = readonly (readonly [string, BodySource])[];
 
 const NO_MARKS: readonly BodyMark[] = [];
 
-/** The satellites visible now, from the element sets the server keeps. */
+/**
+ * The satellites visible now, from the element sets the server keeps, with no note while the
+ * server has them switched off, as for every other source.
+ */
 function useSatelliteSource({ observer, active, at, sunAltDeg }: SourceInput): BodySource {
-  const { elements, note } = useSatellites(active);
+  // The server's switch is read while the view is on, as the balloons and the launches read it.
+  const { elements, note } = useSatellites(active, active);
   const marks = useMemo(() => {
     if (observer === null || sunAltDeg === null) return NO_MARKS;
     const visible = satelliteMarksAt(elements, observer, at, sunAltDeg);

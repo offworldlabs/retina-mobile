@@ -13,7 +13,7 @@ import { useAuth } from '@/auth';
 import type { Observer } from '../types';
 import { useSkySources } from '../useSkySources';
 
-/** `off`: the server has weather balloons switched off, so they are never asked for. */
+/** `off`: the server has weather balloons switched off, so they are never asked for or noted. */
 export type BalloonsStatus =
   'idle' | 'signed-out' | 'loading' | 'ready' | 'unavailable' | 'off' | 'limited' | 'error';
 
@@ -51,9 +51,9 @@ const FAILED_NOTE = 'Could not load weather balloons.';
 
 const NO_BALLOONS: readonly SkyBalloon[] = [];
 const IDLE = { status: 'idle', note: null } as const;
-// A source switched off reads like one with no data, so the sky view says so as it does for the
-// satellites; the map shows nothing for it.
-const OFF = { status: 'off', note: UNAVAILABLE_NOTE } as const;
+// A source the server has switched off is not down, so neither the sky view nor the map says
+// anything about it.
+const OFF = { status: 'off', note: null } as const;
 // What the screen says while the server has not told whether it has balloons on.
 const UNKNOWN_SHOWN = {
   asking: { status: 'loading', note: null },
@@ -133,12 +133,12 @@ function shownOf(
  * `active`, signed in, with the balloons switched on on the server (useSkySources) and with a
  * `place`, at most one at a time, and only when `nextRequestAt` allows it: a screen that stays
  * open asks again when the answer turns 60 s old, and a place or a switch turned on that arrives
- * while a request is due sends it at once. Switched off, nothing is asked and no place is needed;
- * until the server has said, nothing is asked either. Without a place the hook is idle. The place
- * goes in the request body only, the latest one given read as the request goes, so a moving phone
- * asks about where it is without restarting anything. With the app in the background nothing is
- * asked; coming back asks if a request has fallen due. A failure keeps the balloons of the last
- * good answer.
+ * while a request is due sends it at once. Switched off, nothing is asked, no place is needed and
+ * there is no note; until the server has said, nothing is asked either. Without a place the hook
+ * is idle. The place goes in the request body only, the latest one given read as the request goes,
+ * so a moving phone asks about where it is without restarting anything. With the app in the
+ * background nothing is asked; coming back asks if a request has fallen due. A failure keeps the
+ * balloons of the last good answer.
  */
 export function useBalloons(place: Observer | null, active: boolean): BalloonsState {
   const { state: auth } = useAuth();

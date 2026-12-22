@@ -257,8 +257,8 @@ async function recentPlace(): Promise<Observer | null> {
 /**
  * The phone's place, read each time `active` turns on, and only when the location permission is
  * already granted: the map never asks for it. A recent last known place does, else one new fix.
- * Null without the permission or a fix. The place lives in this state alone: it is never stored,
- * logged or sent.
+ * Null without the permission or a fix. The place is never stored or logged; it leaves the phone
+ * only in the body of the weather balloons request, while the server has them switched on.
  */
 function useGrantedPlace(active: boolean): Observer | null {
   const [place, setPlace] = useState<Observer | null>(null);

@@ -1,10 +1,10 @@
 import type { SkyLaunch } from '@/api';
 
 // Launch Library 2 says how exactly a launch time (NET, "No Earlier Than") is known by a precision
-// name. Its answers carry "Minute", "Hour", "Day", "Month", "Quarter 1", "Quarter 4" and "Year";
-// the full set of 17 (second, minute, hour, morning, afternoon, day, week, month, four quarters,
-// two halves, year, fiscal year, decade) is listed by id in Space Launch Now's own formatter, which
-// reads every coarse NET in UTC:
+// name, one of the 17 in its own list (https://ll.thespacedevs.com/2.3.0/config/net_precisions/):
+// "Second", "Minute", "Hour", "Morning", "Afternoon", "Day", "Week", "Month", "Quarter 1" to
+// "Quarter 4", "Year Half 1", "Year Half 2", "Year", "Fiscal Year" and "Decade". Space Launch
+// Now's own formatter reads every coarse NET in UTC:
 // https://github.com/ItsCalebJones/SpaceLaunchNow-Server/blob/4d57157a3dbfb68e69cfa405a9c6dfc9942ed5c2/src/web/templatetags/sln_utils.py
 // Only "Second" and "Minute" carry a clock time worth counting down to. A name not handled below
 // reads as "No earlier than" its date, which is always true of a NET.
@@ -16,15 +16,15 @@ const PERIOD_MONTHS: ReadonlyMap<string, readonly [number, number]> = new Map([
   ['Quarter 2', [3, 5]],
   ['Quarter 3', [6, 8]],
   ['Quarter 4', [9, 11]],
-  ['Half 1', [0, 5]],
-  ['Half 2', [6, 11]],
+  ['Year Half 1', [0, 5]],
+  ['Year Half 2', [6, 11]],
 ]);
 
-// Launch statuses by abbreviation, from the status flowchart of The Space Devs' librarians
-// (https://github.com/TheSpaceDevs/Librarian-Resources/blob/main/LL2_status_flowchart.png) and the
-// names in Launch Library 2's answers. "Payload Deployed" (2.3.0 changelog,
-// https://github.com/TheSpaceDevs/Tutorials/blob/main/announcements/LL_230_changelog.md) has no
-// documented abbreviation, so it is shown as it comes, like any other status not listed here.
+// Launch statuses by abbreviation as Launch Library 2's own list gives them, "Payload Deployed"
+// (id 9) as 'Deployed' (https://ll.thespacedevs.com/2.3.0/config/launch_statuses/), worded after
+// the status flowchart of The Space Devs' librarians
+// (https://github.com/TheSpaceDevs/Librarian-Resources/blob/main/LL2_status_flowchart.png). A
+// status not listed here is shown as it comes.
 const STATUS_WORDS: ReadonlyMap<string, string> = new Map([
   ['Go', 'Go for launch'],
   ['TBC', 'To be confirmed'],
@@ -32,6 +32,7 @@ const STATUS_WORDS: ReadonlyMap<string, string> = new Map([
   ['Hold', 'On hold'],
   ['In Flight', 'In flight'],
   ['Success', 'Launch successful'],
+  ['Deployed', 'Payload deployed'],
   ['Failure', 'Launch failure'],
   ['Partial Failure', 'Partial failure'],
 ]);
@@ -86,11 +87,12 @@ function localDayAndClock(at: Date): { day: string; clock: string } {
   };
 }
 
-/** The whole hour of the phone's clock nearest to `at`. */
-function nearestLocalHour(at: Date): Date {
-  const intoHourMs = at.getMinutes() * MINUTE_MS + at.getSeconds() * 1000 + at.getMilliseconds();
-  const start = at.getTime() - intoHourMs;
-  return new Date(intoHourMs * 2 >= HOUR_MS ? start + HOUR_MS : start);
+/**
+ * The whole UTC hour nearest to `at`, half past rounding up: the hour a NET known to the hour
+ * names. Never rounded on the phone's clock, whose hours start at half past in some zones.
+ */
+function nearestUtcHour(at: Date): Date {
+  return new Date(Math.round(at.getTime() / HOUR_MS) * HOUR_MS);
 }
 
 /** '21 Dec 2026', read in UTC. */
@@ -99,8 +101,9 @@ const utcDate = (at: Date) =>
 
 /**
  * A launch's time in words that claim no more than Launch Library 2 knows: a clock time only for a
- * NET known to the minute or second, 'around' a whole hour for one known to the hour, and only a
- * day, week, month, quarter, half or year for coarser ones. Those are read in UTC: a date-only NET
+ * NET known to the minute or second; for one known to the hour, 'around' the whole UTC hour it
+ * names, read on the phone's clock (14:00 UTC is 'around 19:30' in a +5:30 zone); and only a day,
+ * week, month, quarter, half or year for coarser ones. Those are read in UTC: a date-only NET
  * moved into the phone's time zone could fall on the day before.
  */
 export function launchTimeText(launch: Pick<SkyLaunch, 'net' | 'net_precision'>): string {
@@ -118,7 +121,7 @@ export function launchTimeText(launch: Pick<SkyLaunch, 'net' | 'net_precision'>)
       return `${day}, ${clock}`;
     }
     case 'Hour': {
-      const { day, clock } = localDayAndClock(nearestLocalHour(at));
+      const { day, clock } = localDayAndClock(nearestUtcHour(at));
       return `${day}, around ${clock}`;
     }
     case 'Day':

@@ -191,8 +191,9 @@ The RETINA server answers `GET /api/auth/me/sky/launches`, with no place sent, a
 
 The app asks while the sky view or the live map is open and the user is signed in.
 First it reads `GET /api/auth/me/sky/sources`, which says which sources the server has switched on and carries no place. It reads it again every 15 min while the sky view or the map is open, and 60 s after a failed request. A server without that route counts as having every source off.
-A source that is switched off is never asked for, and the phone's place is never read or sent for it. The sky view says "Weather balloons are not available right now." or "Rocket launches are not available right now." for it, and the map shows nothing.
+A source that is switched off is never asked for, and the phone's place is never read or sent for it. Neither the sky view nor the map shows a note for it.
 Until the server has said, neither is asked for. If that request fails, the sky view says "Could not load weather balloons." and "Could not load rocket launches.", and so does the map once it knows the phone's place.
+Satellites are asked for either way. While they are switched off the server sends none, and the sky view shows no satellites note, nor before the server has said whether they are on.
 Balloons are asked for every 60 s, and only once the phone's place is known. Launches are asked for every 15 min.
 A rate limit is waited out, for at least 30 s. An ended session stops the asking.
 
@@ -212,11 +213,11 @@ The live map, when signed in, shows a dot for every balloon in the answer and on
 Balloons and launch pads show only with an already allowed location. Without it the map asks for neither and shows no balloon or launch note.
 Tapping a balloon dot or a pad marker opens a sheet.
 
-Each launch time is written as precisely as Launch Library 2 knows it: the time for a minute or second, the hour as "Mon 21 Dec, around 14:00", otherwise the day, week, month, quarter, half or year in words, and "No earlier than <date>" when the precision is unknown. Day, week, month, quarter, half and year are read in UTC.
-The status is written in words: Go is "Go for launch", TBC "To be confirmed", TBD "To be determined", Hold "On hold", In Flight "In flight", Success "Launch successful", Failure "Launch failure" and Partial Failure "Partial failure".
+Each launch time is written as precisely as Launch Library 2 knows it: the time for a minute or second, the hour as "Mon 21 Dec, around 14:00" (Launch Library 2's hour on the phone's clock, so a half-hour time zone reads "around 19:30"), otherwise the day, week, month, quarter, half or year in words, and "No earlier than <date>" when the precision is unknown. Day, week, month, quarter, half and year are read in UTC.
+The status is written in words: Go is "Go for launch", TBC "To be confirmed", TBD "To be determined", Hold "On hold", In Flight "In flight", Success "Launch successful", Deployed "Payload deployed", Failure "Launch failure" and Partial Failure "Partial failure".
 
 When the server says the data is not available or the request fails, a note says so, one per source.
-The sky view shows "Sign in to see weather balloons.", "Weather balloons are not available right now.", "Too many requests for weather balloons. Trying again shortly." and "Could not load weather balloons.", and the same four for rocket launches: "Sign in to see rocket launches.", "Rocket launches are not available right now.", "Too many requests for rocket launches. Trying again shortly." and "Could not load rocket launches.".
+The sky view shows "Sign in to see weather balloons.", "Weather balloons are not available right now.", "Too many requests for weather balloons. Trying again shortly." and "Could not load weather balloons.", and the same four for rocket launches: "Sign in to see rocket launches.", "Rocket launches are not available right now.", "Too many requests for rocket launches. Trying again shortly." and "Could not load rocket launches.", and none for a source that is switched off.
 The live map shows a source's note while the server has no data for it, asks to wait, or the request failed, and none for a source that is switched off. That includes "Sign in to see weather balloons." and "Sign in to see rocket launches." when the server ends the session. The test ids are `map-note-balloons` and `map-note-launches`.
 
 Test ids: the sky view marks are `sky-body-balloon-<serial>` and `sky-body-launch-<id>`, and their labels are `sky-label-body-<id>`.

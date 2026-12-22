@@ -12,7 +12,7 @@ import { useAuth } from '@/auth';
 
 import { useSkySources } from '../useSkySources';
 
-/** `off`: the server has rocket launches switched off, so they are never asked for. */
+/** `off`: the server has rocket launches switched off, so they are never asked for or noted. */
 export type LaunchesStatus =
   'idle' | 'signed-out' | 'loading' | 'ready' | 'unavailable' | 'off' | 'limited' | 'error';
 
@@ -46,9 +46,9 @@ const FAILED_NOTE = 'Could not load rocket launches.';
 
 const NO_LAUNCHES: readonly SkyLaunch[] = [];
 const IDLE = { status: 'idle', note: null } as const;
-// A source switched off reads like one with no data, so the sky view says so as it does for the
-// satellites; the map shows nothing for it.
-const OFF = { status: 'off', note: UNAVAILABLE_NOTE } as const;
+// A source the server has switched off is not down, so neither the sky view nor the map says
+// anything about it.
+const OFF = { status: 'off', note: null } as const;
 // What the screen says while the server has not told whether it has launches on.
 const UNKNOWN_SHOWN = {
   asking: { status: 'loading', note: null },
@@ -108,9 +108,9 @@ function shownOf(
  * signed in and with the launches switched on on the server (useSkySources), at most one at a
  * time, and only when `nextRequestAt` allows it: a screen opening on an answer younger than 15 min
  * asks nothing, and one that stays open asks again when the answer turns 15 min old. Switched off,
- * or until the server has said, nothing is asked. With the app in the background nothing is
- * asked; coming back asks if a request has fallen due. A failure keeps the launches of the last
- * good answer.
+ * nothing is asked and there is no note; until the server has said, nothing is asked either. With
+ * the app in the background nothing is asked; coming back asks if a request has fallen due. A
+ * failure keeps the launches of the last good answer.
  */
 export function useLaunches(active: boolean): LaunchesState {
   const { state: auth } = useAuth();

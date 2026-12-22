@@ -113,8 +113,15 @@ jest.mock('expo-secure-store', () => ({
   deleteItemAsync: async (key: string) => void mockKeychain.delete(key),
 }));
 
+// The process running the tests, whose time zone Date and Intl both read: jest gives each test
+// file its own copy of process.env. A zone a test moves is put back after it.
+const host: typeof process = jest.requireActual('node:vm').runInThisContext('process');
+const hostZone = host.env.TZ;
+
 afterEach(() => {
   jest.useRealTimers();
+  if (hostZone === undefined) delete host.env.TZ;
+  else host.env.TZ = hostZone;
 });
 
 test('turns a feed frame into one point per aircraft with a position', () => {
@@ -666,6 +673,8 @@ test('marks each weather balloon where it reported and only the launch pads with
 });
 
 test('writes each launch time on the pad card only as precisely as it is known', async () => {
+  // The phone is in India's time zone, half an hour off whole UTC hours.
+  host.env.TZ = 'Asia/Kolkata';
   const at: [number, number] = [-36.4, -29.5];
   const pad = {
     key: 'Made-up Pad A@-36.4,-29.5',
@@ -675,21 +684,29 @@ test('writes each launch time on the pad card only as precisely as it is known',
     lon: at[1],
     distanceKm: 130,
     launches: [
-      launchFrom('to-the-minute', 'Made-up Pad A', at, '2026-12-21T14:32:00Z', 'Minute'),
+      {
+        ...launchFrom('to-the-minute', 'Made-up Pad A', at, '2026-12-21T14:32:00Z', 'Minute'),
+        status: 'Deployed',
+      },
+      launchFrom('to-the-hour', 'Made-up Pad A', at, '2026-12-21T14:00:00Z', 'Hour'),
       launchFrom('to-the-day', 'Made-up Pad A', at, '2026-12-21T00:00:00Z', 'Day'),
+      launchFrom('to-the-half-year', 'Made-up Pad A', at, '2027-01-01T00:00:00Z', 'Year Half 1'),
     ],
   };
   const root = createRoot();
   await act(async () => root.render(createElement(LaunchSheet, { pad, onClose: () => {} })));
+  // Each row is one element a screen reader reads as its text, so this is what both show.
   const textOf = (node: TestNode): string =>
     typeof node === 'string' ? node : node.children.map(textOf).join(' ');
   const row = (id: string) =>
     textOf(root.container.queryAll((node) => node.props.testID === `map-launch-${id}`)[0]);
 
-  // The clock time is in the phone's time zone, so only its form is fixed here.
-  expect(row('to-the-minute')).toMatch(/\d{2}:\d{2}/);
+  expect(row('to-the-minute')).toContain('Mon 21 Dec, 20:02');
+  expect(row('to-the-minute')).toContain('Payload deployed');
+  expect(row('to-the-hour')).toContain('Mon 21 Dec, around 19:30');
   expect(row('to-the-day')).toContain('Mon 21 Dec 2026');
   expect(row('to-the-day')).not.toMatch(/\d{2}:\d{2}/);
+  expect(row('to-the-half-year')).toContain('January to June 2027');
   await act(async () => root.unmount());
 });
 

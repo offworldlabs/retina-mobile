@@ -580,3 +580,24 @@ test('says when weather balloons and rocket launches are not available, without 
   expect(ask.url).not.toContain('?');
   expect(await ask.json()).toEqual({ lat: -37.5, lon: -30.0 });
 });
+
+test('shows no note and no mark for the sky sources the server has switched off', async () => {
+  // What the server answers with every sky source switched off.
+  const none = { available: false, stale: false, fetched_at: null, source: 'CelesTrak' };
+  serve((request) =>
+    new URL(request.url).pathname === '/api/auth/me/sky/sources'
+      ? json({ satellites: false, balloons: false, launches: false })
+      : json({ ...none, satellites: [] }),
+  );
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  expect(view.bodies.notes).toEqual([]);
+  const switchedOff = ['satellite', 'balloon', 'launch'];
+  expect(view.bodies.marks.filter((mark) => switchedOff.includes(mark.category))).toEqual([]);
+});

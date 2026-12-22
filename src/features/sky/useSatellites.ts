@@ -5,6 +5,7 @@ import { fetchSkySatellites, HttpError, UnauthorizedError, type SkySatellitesAns
 import { useAuth } from '@/auth';
 
 import type { SatelliteElements } from './satellites/elements';
+import { useSkySources } from './useSkySources';
 
 export type SatellitesStatus =
   'idle' | 'signed-out' | 'loading' | 'ready' | 'unavailable' | 'limited' | 'error';
@@ -90,11 +91,20 @@ function shownOf(
  * opening on an answer younger than 30 min asks nothing, and one that stays open asks again when
  * the answer turns 30 min old. With the app in the background nothing is asked; coming back asks
  * if a request has fallen due. A failure keeps the elements of the last good answer.
+ *
+ * The satellites are asked for whether or not the server has them switched on: switched off, it
+ * answers like a server with no copy. While `switchActive` too, the switch is read as well
+ * (useSkySources) and the note follows it: none while the server has them off, as for any source
+ * that is off, and none until it has said, so a cached answer shows no note that the switch then
+ * takes back. The elements always follow the answer. Without `switchActive` the switch is never
+ * asked for.
  */
-export function useSatellites(active: boolean): SatellitesState {
+export function useSatellites(active: boolean, switchActive = false): SatellitesState {
   const { state: auth } = useAuth();
   const queryClient = useQueryClient();
   const asking = active && auth.status === 'signed-in';
+  const following = active && switchActive;
+  const switches = useSkySources(following);
   const appRetry = queryClient.getDefaultOptions().queries?.retry;
 
   const query = useQuery<SkySatellitesAnswer>({
@@ -132,7 +142,12 @@ export function useSatellites(active: boolean): SatellitesState {
 
   const elements: readonly SatelliteElements[] = data?.satellites ?? NO_ELEMENTS;
   const signedOut = auth.status === 'signed-out';
-  const { status: shownStatus, note } = asking ? shownOf({ status, error }, data) : IDLE;
+  const { status: shownStatus, note: answerNote } = asking
+    ? shownOf({ status, error }, data)
+    : IDLE;
+  const quiet =
+    following && (switches.satellites === 'off' || switches.unknownBecause === 'asking');
+  const note = quiet ? null : answerNote;
   return useMemo(
     () => (signedOut ? SIGNED_OUT : { elements, status: shownStatus, note }),
     [signedOut, elements, shownStatus, note],
