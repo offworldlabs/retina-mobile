@@ -15,6 +15,7 @@ import { PASS_HOURS, visiblePasses, type SatellitePass } from './satellites/pass
 import type { Observer } from './types';
 import { useObserver } from './useObserver';
 import { useSatellites } from './useSatellites';
+import { useSkySources } from './useSkySources';
 
 // The watch corrects the place by metres; passes change visibly only kilometres away.
 const MOVE_DEG = 0.05;
@@ -27,6 +28,7 @@ const RENEW_MS = 30 * 60_000;
 const LOCATION_NOTE = 'Allow location to see passes for your place.';
 const NO_FIX_NOTE = 'Could not get your location.';
 const NO_SATELLITES_NOTE = 'Satellites are not available right now.';
+const SATELLITES_OFF_NOTE = 'Satellites are turned off on this server.';
 const FAILED_NOTE = 'Could not work out the passes.';
 const EMPTY_TEXT = `No visible passes in the next ${PASS_HOURS} hours`;
 
@@ -258,7 +260,8 @@ function PassCard({ row }: { row: PassRow }) {
 /**
  * The visible satellite passes of the next 48 hours over the phone's place, worked out on the
  * phone, earliest first. Only the focused screen, with the app in the foreground, locates, loads
- * elements or searches.
+ * elements or searches. When the server has satellites switched off and none are held from before,
+ * it says only that, and does not locate.
  */
 export function PassesScreen() {
   const { colors, spacing } = useTheme();
@@ -269,8 +272,11 @@ export function PassesScreen() {
   const focused = useIsFocused();
   const foreground = useAppActive();
   const active = focused && foreground;
-  const location = useObserver(active);
   const satellites = useSatellites(active);
+  const sources = useSkySources(active);
+  const noElements = satellites.elements.length === 0;
+  const off = noElements && sources.satellites === 'off';
+  const location = useObserver(active && !off);
   const place = useSteadyPlace(location.observer);
   // Without a fix nothing is searched or shown; the held place returns with the next fix.
   const search = usePasses(active, satellites.elements, location.observer ? place : null);
@@ -293,10 +299,11 @@ export function PassesScreen() {
       <Action key="location-action" label="Try again" onPress={requestLocation} />,
     );
   }
-  const noElements = satellites.elements.length === 0;
   const loadingElements =
-    noElements && (satellites.status === 'idle' || satellites.status === 'loading');
-  if (satellites.note !== null) {
+    noElements && !off && (satellites.status === 'idle' || satellites.status === 'loading');
+  if (off) {
+    notes.push(<Notice key="satellites" text={SATELLITES_OFF_NOTE} />);
+  } else if (satellites.note !== null) {
     notes.push(<Notice key="satellites" text={satellites.note} />);
   } else if (noElements && !loadingElements) {
     notes.push(<Notice key="satellites" text={NO_SATELLITES_NOTE} />);

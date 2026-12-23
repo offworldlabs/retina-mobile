@@ -10,6 +10,7 @@ import type { SatelliteElements } from '../satellites/elements';
 import * as passes from '../satellites/passes';
 import { useObserver } from '../useObserver';
 import { useSatellites } from '../useSatellites';
+import { useSkySources } from '../useSkySources';
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -18,6 +19,7 @@ jest.mock('expo-router', () => ({
 // What the phone and the server answer; the pass search itself is the real one.
 jest.mock('../useObserver', () => ({ useObserver: jest.fn() }));
 jest.mock('../useSatellites', () => ({ useSatellites: jest.fn() }));
+jest.mock('../useSkySources', () => ({ useSkySources: jest.fn() }));
 jest.mock('@/features/map/useLiveAircraft', () => ({ useAppActive: jest.fn() }));
 
 // The ISS element set of a CelesTrak GROUP=visual answer, as the sky satellites route sends it.
@@ -50,10 +52,19 @@ const textsIn = (node: Node | string): string[] =>
 let root: ReturnType<typeof createRoot>;
 const screen = () =>
   createElement(SafeAreaProvider, { initialMetrics }, createElement(PassesScreen));
+const serverSays = (satellites: 'on' | 'off' | 'unknown') =>
+  jest.mocked(useSkySources).mockReturnValue({
+    satellites,
+    balloons: satellites,
+    launches: satellites,
+    unknownBecause: satellites === 'unknown' ? 'asking' : null,
+    satellitesLastOff: satellites === 'off',
+  });
 const passRows = () => root.container.queryAll((node) => node.props.testID === 'satellite-pass');
 
 beforeEach(() => {
   jest.mocked(useAppActive).mockReturnValue(true);
+  serverSays('on');
   root = createRoot();
 });
 afterEach(async () => {
@@ -144,4 +155,26 @@ it('stops locating, loading satellites and searching while the app is in the bac
   expect(useObserver).toHaveBeenLastCalledWith(false);
   expect(useSatellites).toHaveBeenLastCalledWith(false);
   expect(search.mock.calls[0][2].signal?.aborted).toBe(true);
+});
+
+it('says satellites are turned off on the server only once the server has said so', async () => {
+  // Without a fix the screen offers "Try again", which would read as an outage beside that note.
+  jest.mocked(useObserver).mockImplementation((active) => ({
+    status: active ? 'unavailable' : 'locating',
+    observer: null,
+    request: jest.fn(),
+  }));
+  // Switched off, the server answers like one that has no satellites at the moment.
+  const down = 'Satellites are not available right now.';
+  jest.mocked(useSatellites).mockReturnValue({ elements: [], status: 'unavailable', note: down });
+  const shown = async (satellites: 'on' | 'off' | 'unknown') => {
+    serverSays(satellites);
+    await act(async () => root.render(screen()));
+    return textsIn(root.container);
+  };
+
+  const outage = ['Could not get your location.', 'Try again', down];
+  expect(await shown('unknown')).toEqual(outage);
+  expect(await shown('off')).toEqual(['Satellites are turned off on this server.']);
+  expect(await shown('on')).toEqual(outage);
 });
