@@ -1,11 +1,15 @@
 /// <reference types="jest" />
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement, Fragment, type ReactElement } from 'react';
+import { BackHandler } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 
 import { AircraftSheet } from '../AircraftSheet';
 import { basemapStyle } from '../basemap';
 import { feedBoxOf, parseFrame, toFeatureCollection } from '../feed';
 import { createAircraftIdentity } from '../identity';
+import { LiveMap } from '../LiveMap';
 import {
   finishMapFocus,
   pendingMapFocus,
@@ -37,11 +41,28 @@ const mockNav = {
     mockNav.listeners.forEach((listener) => listener({ data: { state: mockNav.state } }));
   },
 };
+const mockFocus = { map: true };
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
   useRouter: () => mockRouter,
   useNavigationContainerRef: () => mockNav,
+  useIsFocused: () => mockFocus.map,
 }));
+
+// The map's native view stands in as plain views; its camera and layers draw nothing.
+jest.mock('@maplibre/maplibre-react-native', () => {
+  const { createElement: element } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  const Group = ({ id, onPress, children }: Record<string, unknown>) =>
+    element(View, { testID: id, onPress }, children);
+  return {
+    Map: Group,
+    GeoJSONSource: Group,
+    Camera: () => null,
+    Layer: () => null,
+    Images: () => null,
+  };
+});
 
 const mockAuth = { status: 'signed-in' };
 jest.mock('@/auth', () => ({
@@ -482,6 +503,54 @@ test('puts the CARTO key on CARTO tiles only', () => {
     'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
     'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
   ]);
+});
+
+test('Back closes the card open on the map, and is left alone with none open or under another screen', async () => {
+  jest.useFakeTimers();
+  const handlers: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+    handlers.push(handler);
+    return { remove: () => void handlers.splice(handlers.indexOf(handler), 1) };
+  });
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 404 }));
+  const root = createRoot();
+  const client = new QueryClient();
+  const frame = { x: 0, y: 0, width: 390, height: 844 };
+  const initialMetrics = { frame, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
+  const show = () => {
+    const map = createElement(QueryClientProvider, { client }, createElement(LiveMap));
+    return act(async () => root.render(createElement(SafeAreaProvider, { initialMetrics }, map)));
+  };
+  const cards = () =>
+    root.container.queryAll((node) => node.props.accessibilityLabel === 'Node details').length;
+  const openCard = () => {
+    const [nodes] = root.container.queryAll((node) => node.props.testID === 'nodes');
+    const features = [
+      { geometry: { type: 'Point', coordinates: [20.25, 10.5] }, properties: { ref: 'nde-1' } },
+    ];
+    const nativeEvent = { lngLat: [20.25, 10.5], features };
+    return act(async () => nodes.props.onPress({ stopPropagation: () => {}, nativeEvent }));
+  };
+  // Whether the map takes the press; what it does not take goes to the navigator, then the system.
+  const back = () => act(async () => handlers.some((handler) => handler({} as never)));
+
+  await show();
+  expect(await back()).toBe(false);
+  await openCard();
+  expect(cards()).toBe(1);
+  expect(await back()).toBe(true);
+  expect(cards()).toBe(0);
+  expect(await back()).toBe(false);
+
+  await openCard();
+  mockFocus.map = false;
+  await show();
+  expect(await back()).toBe(false);
+  expect(cards()).toBe(1);
+
+  mockFocus.map = true;
+  await act(async () => root.unmount());
+  jest.restoreAllMocks();
 });
 
 describe('the entries to the sky view', () => {

@@ -13,6 +13,7 @@ import { useIsFocused } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BackHandler,
   Linking,
   type NativeSyntheticEvent,
   Pressable,
@@ -446,10 +447,10 @@ const TrackSource = memo(function TrackSource({ track }: { track: TrackLine }) {
  * smoothly between frames, over the public nodes and the basemap the theme or the user picked.
  * A tap opens the card of the aircraft nearest the finger or, with no aircraft under it, of the
  * node nearest it; an aircraft and a node under one finger open the aircraft. The card stays on
- * its aircraft through the server's renames. Tapping the map elsewhere closes the card. Another
- * screen can ask it to open an aircraft (link.ts): the camera flies there and its card opens. The
- * selected aircraft's track is drawn under it: its trail from the feed and, for an account with
- * the data API, its history.
+ * its aircraft through the server's renames. Tapping the map elsewhere closes the card, and so does
+ * Back on Android. Another screen can ask it to open an aircraft (link.ts): the camera flies there
+ * and its card opens. The selected aircraft's track is drawn under it: its trail from the feed and,
+ * for an account with the data API, its history.
  */
 export function LiveMap() {
   const { scheme, colors, spacing } = useTheme();
@@ -553,11 +554,24 @@ export function LiveMap() {
     setFinding(null);
     setSkyAlertId(null);
   };
-  const closeCard = () => {
+  const closeCard = useCallback(() => {
     setSelection(null);
     setFinding(null);
     setSkyAlertId(null);
-  };
+  }, []);
+
+  // Android's Back closes the open card first. With none open it is left to the system, and under
+  // another tab or screen, where the map stays mounted, to that screen. The newest handler is asked
+  // first, so this one, added as a card opens, comes before the navigator's.
+  const cardOpen = selection !== null;
+  useEffect(() => {
+    if (!cardOpen || !focused) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeCard();
+      return true;
+    });
+    return () => back.remove();
+  }, [cardOpen, focused, closeCard]);
 
   // Applied once each, by number, and only on screen: with the map focused, loaded and in the
   // foreground. One made meanwhile waits, and a newer one replaces it.
