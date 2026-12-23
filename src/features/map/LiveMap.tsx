@@ -10,7 +10,6 @@ import {
   type PressEventWithFeatures,
 } from '@maplibre/maplibre-react-native';
 import { useIsFocused } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BackHandler,
@@ -41,6 +40,7 @@ import {
   saveBasemapChoice,
   type BasemapId,
 } from './basemap';
+import { ControlIcon } from './ControlIcon';
 import { feedBoxOf, type FeedBox, type LiveAircraft } from './feed';
 import {
   clearMapNote,
@@ -282,11 +282,7 @@ function BasemapButton({ basemap, onPress }: { basemap: BasemapId; onPress: () =
         elevation: 3,
       })}
     >
-      <SymbolView
-        name={{ ios: 'square.3.layers.3d', android: 'layers' }}
-        size={22}
-        tintColor={colors.textPrimary}
-      />
+      <ControlIcon name={{ ios: 'square.3.layers.3d', android: 'layers' }} />
     </Pressable>
   );
 }

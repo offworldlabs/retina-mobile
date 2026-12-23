@@ -1,9 +1,9 @@
-import { SymbolView } from 'expo-symbols';
 import { Pressable, View } from 'react-native';
 
 import { useAuth } from '@/auth';
 import { useTheme } from '@/theme';
 
+import { ControlIcon } from './ControlIcon';
 import { useOpenSky } from './openSky';
 
 // The same size as the map's other controls, which it cannot import from LiveMap.
@@ -41,11 +41,7 @@ export function SkyButton() {
         elevation: 3,
       })}
     >
-      <SymbolView
-        name={{ ios: 'moon.stars', android: 'nightlight' }}
-        size={22}
-        tintColor={colors.textPrimary}
-      />
+      <ControlIcon name={{ ios: 'moon.stars', android: 'nightlight' }} />
     </Pressable>
   );
 }
