@@ -194,7 +194,7 @@ First it reads `GET /api/auth/me/sky/sources`, which says which sources the serv
 A source that is switched off is never asked for, and the phone's place is never read or sent for it. Neither the sky view nor the map shows a note for it.
 Until the server has said, neither is asked for. If that request fails, the sky view says "Could not load weather balloons." and "Could not load rocket launches.", and so does the map once it knows the phone's place.
 Satellites are asked for either way. While they are switched off the server sends none, and the sky view shows no satellites note, nor before the server has said whether they are on.
-Balloons are asked for every 60 s, and only once the phone's place is known. Launches are asked for every 15 min, or 60 s after an answer marked `stale`, so the copy the server fetches meanwhile shows within about a minute.
+Balloons are asked for every 60 s, and only once the phone's place is known. Launches are asked for every 15 min, or 60 s after a failed request or an answer marked `stale` or not available, so the copy the server fetches meanwhile shows within about a minute.
 A rate limit is waited out, for at least 30 s. An ended session stops the asking.
 
 In the sky view, a balloon is marked when it is above the horizon, seen from the phone's place at its reported position and height.

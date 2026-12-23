@@ -17,7 +17,14 @@ export type SkySourcesState = {
    * while no screen asks.
    */
   unknownBecause: 'asking' | 'failed' | 'refused' | null;
+  /**
+   * Whether the last answer had the satellites off, whichever screen asked for it: known while no
+   * screen asks and after a later failure too. False before any answer.
+   */
+  satellitesLastOff: boolean;
 };
+
+type Switches = Omit<SkySourcesState, 'satellitesLastOff'>;
 
 const SOURCES_KEY = ['sky', 'sources'] as const;
 
@@ -35,7 +42,7 @@ const MIN_LIMITED_WAIT_MS = 30_000;
 const MAX_DELAY_MS = 2_147_483_647;
 
 const UNKNOWN = { satellites: 'unknown', balloons: 'unknown', launches: 'unknown' } as const;
-const IDLE: SkySourcesState = { ...UNKNOWN, unknownBecause: null };
+const IDLE: Switches = { ...UNKNOWN, unknownBecause: null };
 
 type Attempt = {
   status: 'pending' | 'success' | 'error';
@@ -69,7 +76,7 @@ function nextRequestAt({ status, error, dataUpdatedAt, errorUpdatedAt }: Attempt
 function switchesOf(
   { status, error }: Pick<Attempt, 'status' | 'error'>,
   answer: SkySources | undefined,
-): SkySourcesState {
+): Switches {
   if (status === 'success' && answer !== undefined) {
     return {
       satellites: switchOf(answer.satellites),
@@ -131,8 +138,9 @@ export function useSkySources(active: boolean): SkySourcesState {
   const { satellites, balloons, launches, unknownBecause } = asking
     ? switchesOf({ status, error }, data)
     : IDLE;
+  const satellitesLastOff = data?.satellites === false;
   return useMemo(
-    () => ({ satellites, balloons, launches, unknownBecause }),
-    [satellites, balloons, launches, unknownBecause],
+    () => ({ satellites, balloons, launches, unknownBecause, satellitesLastOff }),
+    [satellites, balloons, launches, unknownBecause, satellitesLastOff],
   );
 }

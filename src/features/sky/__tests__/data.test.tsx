@@ -585,6 +585,60 @@ test('asks again a minute after a stale launches answer, and stops counting down
   expect(caption()).toBeUndefined();
 });
 
+const asksFor = (source: string) =>
+  sent.filter((request) => request.url.endsWith(`/sky/${source}`)).length;
+
+test('asks again a minute after the server had no satellites or launches to give, and no sooner', async () => {
+  const none = { available: false, stale: false, fetched_at: null };
+  serve(({ url }) => {
+    if (url.endsWith('/sky/launches')) return json({ ...none, source: SOURCE, launches: [] });
+    if (url.endsWith('/sky/satellites')) {
+      return json({ ...none, source: 'CelesTrak', satellites: [] });
+    }
+    return json({ satellites: true, balloons: false, launches: true });
+  });
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  await pass(1);
+  await settle();
+  await pass(59_000);
+  expect([asksFor('satellites'), asksFor('launches')]).toEqual([1, 1]);
+  await pass(1_000);
+  expect([asksFor('satellites'), asksFor('launches')]).toEqual([2, 2]);
+});
+
+test('asks again a minute after satellites and launches could not be loaded', async () => {
+  serve(({ url }) =>
+    url.endsWith('/sky/sources')
+      ? json({ satellites: true, balloons: false, launches: true })
+      : json({ detail: 'Bad gateway' }, 502),
+  );
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  await pass(1);
+  await settle();
+  expect(view.bodies.notes.map((note) => note.text)).toEqual([
+    'Could not load satellites.',
+    'Could not load rocket launches.',
+  ]);
+  await pass(59_000);
+  expect([asksFor('satellites'), asksFor('launches')]).toEqual([1, 1]);
+  await pass(1_000);
+  expect([asksFor('satellites'), asksFor('launches')]).toEqual([2, 2]);
+});
+
 test('says when weather balloons and rocket launches are not available, without breaking the view', async () => {
   const down = { available: false, stale: false, fetched_at: null };
   serveFeeds(
@@ -636,4 +690,9 @@ test('shows no note and no mark for the sky sources the server has switched off'
   expect(view.bodies.notes).toEqual([]);
   const switchedOff = ['satellite', 'balloon', 'launch'];
   expect(view.bodies.marks.filter((mark) => switchedOff.includes(mark.category))).toEqual([]);
+  // Nor are the satellites asked for every minute, as they are while a copy is on its way.
+  await pass(29 * 60_000);
+  expect(asksFor('satellites')).toBe(1);
+  await pass(60_000);
+  expect(asksFor('satellites')).toBe(2);
 });
