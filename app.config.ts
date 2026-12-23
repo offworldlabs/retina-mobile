@@ -65,6 +65,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       monochromeImage: './assets/images/android-icon-monochrome.png',
     },
     predictiveBackGestureEnabled: false,
+    permissions: ['android.permission.HIGH_SAMPLING_RATE_SENSORS'],
+    blockedPermissions: ['android.permission.ACTIVITY_RECOGNITION'],
     ...(googleServicesFile && { googleServicesFile }),
     ...(androidLinkHost && {
       intentFilters: [
@@ -99,7 +101,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-location',
       {
         locationWhenInUsePermission:
-          'RETINA uses your location while the app is open, to alert you when an unusual object is near you or heading your way. It is deleted after 6 hours without an update, when alerts are turned off, when you sign out and when you delete your account.',
+          'RETINA uses your location while the app is open, to alert you when an unusual object is near you or heading your way. It is deleted after 6 hours without an update, when alerts are turned off, when you sign out and when you delete your account. The sky view also uses it while open, to place aircraft and the alerted object in the sky, and does not store it.',
         locationAlwaysAndWhenInUsePermission: false,
         locationAlwaysPermission: false,
         motionUsagePermission: false,
@@ -107,6 +109,16 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         isIosBackgroundLocationEnabled: false,
         isAndroidBackgroundLocationEnabled: false,
         isAndroidForegroundServiceEnabled: false,
+      },
+    ],
+    [
+      'expo-camera',
+      {
+        cameraPermission:
+          'RETINA uses the camera only while the sky view is open, to show the sky behind the labels. No photo or video is taken, stored or sent.',
+        microphonePermission: false,
+        recordAudioAndroid: false,
+        barcodeScannerEnabled: false,
       },
     ],
   ],

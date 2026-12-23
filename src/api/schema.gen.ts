@@ -1954,6 +1954,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/sky/aircraft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sky Aircraft Near
+         * @description The aircraft above the horizon around the position in the body, nearest first.
+         *
+         *     The order is the caller's session first (401 before anything else), then the
+         *     flag, then the per-account rate, then the body. Off, the answer is the engine's
+         *     unavailable one and costs the caller no rate.
+         */
+        post: operations["sky_aircraft_near_api_auth_me_sky_aircraft_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -7362,6 +7386,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sky_aircraft_near_api_auth_me_sky_aircraft_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };

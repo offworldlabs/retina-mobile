@@ -3353,6 +3353,26 @@
         }
       }
     },
+    "/api/auth/me/sky/aircraft": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sky Aircraft Near",
+        "description": "The aircraft above the horizon around the position in the body, nearest first.\n\nThe order is the caller's session first (401 before anything else), then the\nflag, then the per-account rate, then the body. Off, the answer is the engine's\nunavailable one and costs the caller no rate.",
+        "operationId": "sky_aircraft_near_api_auth_me_sky_aircraft_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/users": {
       "get": {
         "tags": [

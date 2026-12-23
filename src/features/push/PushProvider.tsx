@@ -198,10 +198,10 @@ export function PushProvider({ children }: { children: ReactNode }) {
         } catch {
           // Not navigable right now; the notification has been handled either way.
         }
-        const focus = await alertFocusOf(target.objectId, target.alertId, stateRef.current);
+        const found = await alertFocusOf(target.objectId, target.alertId, stateRef.current);
         if (!mounted.current || tap !== newestTap.current) return;
-        if (focus) requestMapFocus(focus);
-        else requestMapNote(OBJECT_GONE_NOTE);
+        if (found.kind === 'found') requestMapFocus(found.focus);
+        else requestMapNote(OBJECT_GONE_NOTE, found.alertId);
         return;
       }
       const href = await nodeHref(target.nodeRef, stateRef.current);

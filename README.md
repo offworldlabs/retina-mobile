@@ -149,4 +149,10 @@ iOS needs an APNs key in the Expo project's credentials. That takes a paid Apple
 Notifications on Android use two channels, "Node status" (id `node-status`) and "Anomaly alerts" (id `anomaly-alerts`).
 
 Location is read in the foreground only.
-The app asks for it only when live alerts are turned on or "Use my current location" is tapped.
+The app asks for it when live alerts are turned on, when "Use my current location" is tapped and when the sky view opens.
+
+## Sky view
+
+The sky view asks for the camera only when it opens, to show the sky behind the labels.
+No photo or video is taken, stored or sent.
+Location and the motion sensors are read in the foreground only, while the view is open. Location only places aircraft and the alerted object, is sent in request bodies only and is never stored.

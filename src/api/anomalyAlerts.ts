@@ -163,6 +163,65 @@ export async function fetchAlertObject(
   return { objectId: data.object_id, position: positionAt(data.path, Date.now() / 1000) };
 }
 
+/** A point of an alert's predicted path; `t` is epoch seconds, `alt_m` metres. */
+export interface AlertPathPoint {
+  t: number;
+  lat: number;
+  lon: number;
+  alt_m: number;
+}
+
+/** An alert object's predicted path, as the server has it now. */
+export interface AlertPath {
+  objectId: string;
+  createdAt: number;
+  path: AlertPathPoint[];
+}
+
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
+function alertPathPointOf(entry: unknown): AlertPathPoint | null {
+  if (!isRecord(entry)) return null;
+  const { t, lat, lon, alt_m } = entry;
+  if (!isFiniteNumber(t) || !isFiniteNumber(lat) || !isFiniteNumber(lon)) return null;
+  if (!isFiniteNumber(alt_m)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+  return { t, lat, lon, alt_m };
+}
+
+/**
+ * The predicted path of one of the account's alerts, points without a usable place dropped. A
+ * 404 (the alert expired, or alerts were turned off) and any other refusal are thrown as they are.
+ */
+export async function fetchAlertPath(
+  alertId: string,
+  signal?: AbortSignal,
+  client: ApiClient = api,
+): Promise<AlertPath> {
+  const data: unknown = await client.get(PREDICTION_PATH, {
+    params: { path: { alert_id: alertId } },
+    signal,
+  });
+  if (
+    !isRecord(data) ||
+    typeof data.object_id !== 'string' ||
+    data.object_id === '' ||
+    !isFiniteNumber(data.created_at) ||
+    !Array.isArray(data.path)
+  ) {
+    throw new InvalidResponseError(
+      `GET ${PREDICTION_PATH}: expected { object_id, created_at, path: [...] }`,
+    );
+  }
+  const path: AlertPathPoint[] = [];
+  for (const entry of data.path) {
+    const point = alertPathPointOf(entry);
+    if (point) path.push(point);
+  }
+  return { objectId: data.object_id, createdAt: data.created_at, path };
+}
+
 export const alertSettingsQuery = (email: string) =>
   queryOptions({
     queryKey: [...OWNER_QUERY_ROOT, 'anomaly-alerts', email] as const,

@@ -10,9 +10,9 @@ import {
   type PressEventWithFeatures,
 } from '@maplibre/maplibre-react-native';
 import { useIsFocused } from 'expo-router';
-import { SymbolView } from 'expo-symbols';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BackHandler,
   Linking,
   type NativeSyntheticEvent,
   Pressable,
@@ -40,11 +40,13 @@ import {
   saveBasemapChoice,
   type BasemapId,
 } from './basemap';
+import { ControlIcon } from './ControlIcon';
 import { feedBoxOf, type FeedBox, type LiveAircraft } from './feed';
 import {
   clearMapNote,
   finishMapFocus,
   INITIAL_VIEW,
+  pendingMapNote,
   setLastMapBox,
   useMapFocus,
   useMapNote,
@@ -55,6 +57,7 @@ import { MapNote } from './MapNote';
 import { NodeSheet } from './NodeSheet';
 import { nodesAtSite, useMapNodes } from './nodes';
 import { nearestFeature } from './pick';
+import { SkyButton } from './SkyButton';
 import { useAppActive, useLiveAircraft } from './useLiveAircraft';
 import { useSmoothedAircraft } from './useSmoothedAircraft';
 import { DEFAULT_HISTORY_WINDOW_S, historyWindows, useTrackHistory } from './useTrackHistory';
@@ -82,6 +85,9 @@ const FOCUS_FLIGHT_MS = 1000;
 const FINDING_TIMEOUT_MS = 10_000;
 // How long a note another screen asked for stays over the map.
 const NOTE_SHOWN_MS = 8000;
+// A note with an action stays longer: the line is read, then the button reached and pressed, which
+// takes a screen reader's user several swipes, and nothing takes the note off the map but its time.
+const NOTE_WITH_ACTION_SHOWN_MS = 20_000;
 
 const CONTROL_SIZE = 44;
 
@@ -276,11 +282,7 @@ function BasemapButton({ basemap, onPress }: { basemap: BasemapId; onPress: () =
         elevation: 3,
       })}
     >
-      <SymbolView
-        name={{ ios: 'square.3.layers.3d', android: 'layers' }}
-        size={22}
-        tintColor={colors.textPrimary}
-      />
+      <ControlIcon name={{ ios: 'square.3.layers.3d', android: 'layers' }} />
     </Pressable>
   );
 }
@@ -441,10 +443,10 @@ const TrackSource = memo(function TrackSource({ track }: { track: TrackLine }) {
  * smoothly between frames, over the public nodes and the basemap the theme or the user picked.
  * A tap opens the card of the aircraft nearest the finger or, with no aircraft under it, of the
  * node nearest it; an aircraft and a node under one finger open the aircraft. The card stays on
- * its aircraft through the server's renames. Tapping the map elsewhere closes the card. Another
- * screen can ask it to open an aircraft (link.ts): the camera flies there and its card opens. The
- * selected aircraft's track is drawn under it: its trail from the feed and, for an account with
- * the data API, its history.
+ * its aircraft through the server's renames. Tapping the map elsewhere closes the card, and so does
+ * Back on Android. Another screen can ask it to open an aircraft (link.ts): the camera flies there
+ * and its card opens. The selected aircraft's track is drawn under it: its trail from the feed and,
+ * for an account with the data API, its history.
  */
 export function LiveMap() {
   const { scheme, colors, spacing } = useTheme();
@@ -529,12 +531,16 @@ export function LiveMap() {
   if (finding !== null && (selectedId === null || selectedAircraft !== undefined)) {
     setFinding(null);
   }
+  // The alert a focus request came from, while the card is still on the aircraft it opened on: a
+  // rename keeps it, any other pick or closing the card drops it.
+  const [skyAlertId, setSkyAlertId] = useState<string | null>(null);
   const selectAircraft = useCallback((event: SourcePressEvent) => {
     event.stopPropagation();
     const id = nearestPressed(event, 'id');
     if (id === null) return;
     setSelection({ kind: 'aircraft', id });
     setFinding(null);
+    setSkyAlertId(null);
   }, []);
   const selectNode = (event: SourcePressEvent) => {
     event.stopPropagation();
@@ -542,11 +548,26 @@ export function LiveMap() {
     if (ref === null) return;
     setSelection({ kind: 'node', ref });
     setFinding(null);
+    setSkyAlertId(null);
   };
-  const closeCard = () => {
+  const closeCard = useCallback(() => {
     setSelection(null);
     setFinding(null);
-  };
+    setSkyAlertId(null);
+  }, []);
+
+  // Android's Back closes the open card first. With none open it is left to the system, and under
+  // another tab or screen, where the map stays mounted, to that screen. The newest handler is asked
+  // first, so this one, added as a card opens, comes before the navigator's.
+  const cardOpen = selection !== null;
+  useEffect(() => {
+    if (!cardOpen || !focused) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      closeCard();
+      return true;
+    });
+    return () => back.remove();
+  }, [cardOpen, focused, closeCard]);
 
   // Applied once each, by number, and only on screen: with the map focused, loaded and in the
   // foreground. One made meanwhile waits, and a newer one replaces it.
@@ -562,10 +583,13 @@ export function LiveMap() {
     setFocusApplied(focusRequest);
     setSelection({ kind: 'aircraft', id: focusRequest.hex });
     setFinding({ hex: focusRequest.hex, callsign: focusRequest.callsign });
+    setSkyAlertId(focusRequest.alertId ?? null);
   }
   useEffect(() => {
     if (focusApplied === null) return;
     finishMapFocus(focusApplied.seq);
+    // A note offering the sky view for an alert is about an object the map no longer looks for.
+    if (pendingMapNote()?.alertId !== undefined) clearMapNote();
     cameraRef.current?.flyTo({
       center: [focusApplied.lon, focusApplied.lat],
       zoom: Math.max(zoomRef.current, FOCUS_ZOOM),
@@ -583,11 +607,20 @@ export function LiveMap() {
 
   // A note, as the wait above, runs only on screen, afresh each time the map comes back.
   const note = useMapNote();
+  const withAction = note?.alertId !== undefined;
   useEffect(() => {
     if (note === null || !focused || !foreground) return;
-    const timer = setTimeout(clearMapNote, NOTE_SHOWN_MS);
+    const timer = setTimeout(clearMapNote, withAction ? NOTE_WITH_ACTION_SHOWN_MS : NOTE_SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [note, focused, foreground]);
+  }, [note, withAction, focused, foreground]);
+
+  // An open card covers the bottom of the map, where the note sits: a note with an action closes it
+  // as it first appears, so the button can be reached. A plain note is left under it as before.
+  const [actionNoteSeen, setActionNoteSeen] = useState<number | null>(null);
+  if (note?.alertId !== undefined && note.seq !== actionNoteSeen) {
+    setActionNoteSeen(note.seq);
+    closeCard();
+  }
 
   // History for an account with the data API, over a span it may ask for.
   const maxSpanS = access.kind === 'entitled' ? access.maxHistorySpanS : undefined;
@@ -713,7 +746,11 @@ export function LiveMap() {
             pointerEvents="box-none"
             style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}
           >
-            <View pointerEvents="none" style={{ width: CONTROL_SIZE }} />
+            {focused ? (
+              <SkyButton />
+            ) : (
+              <View pointerEvents="none" style={{ width: CONTROL_SIZE }} />
+            )}
             <View pointerEvents="box-none" style={{ flex: 1, alignItems: 'center' }}>
               <StatusChip state={chipState(feed, offline)} />
             </View>
@@ -723,7 +760,7 @@ export function LiveMap() {
             pointerEvents="box-none"
             style={{ flex: 1, justifyContent: 'flex-end', gap: spacing.md }}
           >
-            {note !== null && <MapNote text={note.text} />}
+            {note !== null && <MapNote text={note.text} alertId={note.alertId} />}
             {selection === null && <Attribution basemap={basemap} />}
           </View>
           <AircraftSheet
@@ -732,6 +769,7 @@ export function LiveMap() {
             nodesByRef={nodes.byRef}
             onClose={closeCard}
             finding={finding}
+            alertId={skyAlertId}
             history={historyControls}
             footer={cardFooter}
           />

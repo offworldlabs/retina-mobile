@@ -1,11 +1,74 @@
 /// <reference types="jest" />
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, createElement, Fragment, type ReactElement } from 'react';
+import { BackHandler } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { createRoot } from 'test-renderer';
+
+import { AircraftSheet } from '../AircraftSheet';
 import { basemapStyle } from '../basemap';
 import { feedBoxOf, parseFrame, toFeatureCollection } from '../feed';
 import { createAircraftIdentity } from '../identity';
-import { finishMapFocus, pendingMapFocus, requestMapFocus } from '../link';
+import { LiveMap } from '../LiveMap';
+import {
+  finishMapFocus,
+  pendingMapFocus,
+  pendingMapNote,
+  requestMapFocus,
+  requestMapNote,
+} from '../link';
 import { createLiveFeed, type LiveFeedState } from '../liveFeed';
+import { MapNote } from '../MapNote';
 import { motionPlan, startGlide, stepGlide, takeFix, type MotionPlan } from '../motion';
 import { nearestFeature } from '../pick';
+import { SkyButton } from '../SkyButton';
+
+const mockRouter = { push: jest.fn() };
+// The navigator's state, wrapped in the root route the way expo-router reports it, and the
+// listeners it tells when that changes.
+const mockNav = {
+  state: { routes: [{ name: '__root', state: { routes: [{ name: '(tabs)' }] } }] },
+  listeners: new Set<(event: { data: { state: object } }) => void>(),
+  isReady: () => true,
+  getRootState: () => mockNav.state,
+  addListener: (_event: 'state', listener: (event: { data: { state: object } }) => void) => {
+    mockNav.listeners.add(listener);
+    return () => void mockNav.listeners.delete(listener);
+  },
+  show(...names: string[]) {
+    const routes = names.map((name) => ({ name }));
+    mockNav.state = { routes: [{ name: '__root', state: { routes } }] };
+    mockNav.listeners.forEach((listener) => listener({ data: { state: mockNav.state } }));
+  },
+};
+const mockFocus = { map: true };
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useRouter: () => mockRouter,
+  useNavigationContainerRef: () => mockNav,
+  useIsFocused: () => mockFocus.map,
+}));
+
+// The map's native view stands in as plain views; its camera and layers draw nothing.
+jest.mock('@maplibre/maplibre-react-native', () => {
+  const { createElement: element } = jest.requireActual('react');
+  const { View } = jest.requireActual('react-native');
+  const Group = ({ id, onPress, children }: Record<string, unknown>) =>
+    element(View, { testID: id, onPress }, children);
+  return {
+    Map: Group,
+    GeoJSONSource: Group,
+    Camera: () => null,
+    Layer: () => null,
+    Images: () => null,
+  };
+});
+
+const mockAuth = { status: 'signed-in' };
+jest.mock('@/auth', () => ({
+  ...jest.requireActual('@/auth'),
+  useAuth: () => ({ state: mockAuth }),
+}));
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
 jest.mock('expo-constants', () => ({
@@ -440,4 +503,172 @@ test('puts the CARTO key on CARTO tiles only', () => {
     'https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
     'https://d.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}@2x.png',
   ]);
+});
+
+test('Back closes the card open on the map, and is left alone with none open or under another screen', async () => {
+  jest.useFakeTimers();
+  const handlers: Parameters<typeof BackHandler.addEventListener>[1][] = [];
+  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
+    handlers.push(handler);
+    return { remove: () => void handlers.splice(handlers.indexOf(handler), 1) };
+  });
+  jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 404 }));
+  const root = createRoot();
+  const client = new QueryClient();
+  const frame = { x: 0, y: 0, width: 390, height: 844 };
+  const initialMetrics = { frame, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
+  const show = () => {
+    const map = createElement(QueryClientProvider, { client }, createElement(LiveMap));
+    return act(async () => root.render(createElement(SafeAreaProvider, { initialMetrics }, map)));
+  };
+  const cards = () =>
+    root.container.queryAll((node) => node.props.accessibilityLabel === 'Node details').length;
+  const openCard = () => {
+    const [nodes] = root.container.queryAll((node) => node.props.testID === 'nodes');
+    const features = [
+      { geometry: { type: 'Point', coordinates: [20.25, 10.5] }, properties: { ref: 'nde-1' } },
+    ];
+    const nativeEvent = { lngLat: [20.25, 10.5], features };
+    return act(async () => nodes.props.onPress({ stopPropagation: () => {}, nativeEvent }));
+  };
+  // Whether the map takes the press; what it does not take goes to the navigator, then the system.
+  const back = () => act(async () => handlers.some((handler) => handler({} as never)));
+
+  await show();
+  expect(await back()).toBe(false);
+  await openCard();
+  expect(cards()).toBe(1);
+  expect(await back()).toBe(true);
+  expect(cards()).toBe(0);
+  expect(await back()).toBe(false);
+
+  await openCard();
+  mockFocus.map = false;
+  await show();
+  expect(await back()).toBe(false);
+  expect(cards()).toBe(1);
+
+  mockFocus.map = true;
+  await act(async () => root.unmount());
+  jest.restoreAllMocks();
+});
+
+describe('the entries to the sky view', () => {
+  let root: ReturnType<typeof createRoot>;
+  const show = (element: ReactElement) => act(async () => root.render(element));
+  const labelled = (label: string) =>
+    root.container.queryAll((node) => node.props.accessibilityLabel === label)[0];
+  const press = (label: string) =>
+    act(async () => labelled(label)?.props.onClick({ nativeEvent: {} }));
+  const sheet = (props: object) =>
+    createElement(AircraftSheet, {
+      id: 'abc123',
+      aircraft: undefined,
+      nodesByRef: new Map(),
+      onClose: () => {},
+      ...props,
+    });
+  const plane = { hex: 'abc123', lat: 10.5, lon: 20.25, flight: 'TST12' };
+  // The map's button and a card from an alert, which it shows together.
+  const entries = () =>
+    createElement(
+      Fragment,
+      null,
+      createElement(SkyButton),
+      sheet({ aircraft: plane, alertId: 'al-1' }),
+    );
+
+  beforeEach(() => {
+    mockRouter.push.mockClear();
+    mockAuth.status = 'signed-in';
+    root = createRoot();
+  });
+  // The sky view comes up over the map and goes again.
+  const closeSky = () => {
+    mockNav.show('(tabs)', 'sky');
+    mockNav.show('(tabs)');
+  };
+  afterEach(async () => {
+    closeSky();
+    await act(async () => root.unmount());
+  });
+
+  test('a card opened from an alert opens the sky view for it, with the aircraft shown or still sought', async () => {
+    await show(sheet({ aircraft: plane, alertId: 'al-1' }));
+    await press('Look in the sky');
+    closeSky();
+    await show(sheet({ finding: { hex: 'abc123', callsign: 'TST12' }, alertId: 'al-1' }));
+    await press('Look in the sky');
+    const opened = [{ pathname: '/sky', params: { alertId: 'al-1' } }];
+    expect(mockRouter.push.mock.calls).toEqual([opened, opened]);
+  });
+
+  test('pressing an entry again before the sky view is closed opens no second one', async () => {
+    await show(entries());
+    await press('Open sky view');
+    await press('Open sky view');
+    await press('Look in the sky');
+    expect(mockRouter.push.mock.calls).toEqual([['/sky']]);
+  });
+
+  test('an entry opens the sky view again once it has been closed, shown again or not', async () => {
+    await show(entries());
+    await press('Open sky view');
+    mockNav.show('(tabs)', 'sky');
+    // The map takes its button away while the sky view is up; the card stays.
+    await show(sheet({ aircraft: plane, alertId: 'al-1' }));
+    await press('Look in the sky');
+    mockNav.show('(tabs)');
+    await show(entries());
+    await press('Open sky view');
+    expect(mockRouter.push.mock.calls).toEqual([['/sky'], ['/sky']]);
+  });
+
+  test('a press that opens nothing does not hold back the next one', async () => {
+    jest.useFakeTimers();
+    mockRouter.push.mockImplementationOnce(() => {
+      throw new Error('no navigator');
+    });
+    await show(createElement(SkyButton));
+    await press('Open sky view');
+    await press('Open sky view');
+    await press('Open sky view');
+    await act(async () => jest.advanceTimersByTime(60_000));
+    await press('Open sky view');
+    expect(mockRouter.push).toHaveBeenCalledTimes(3);
+  });
+
+  test('a note about an alert opens the sky view for it once and goes away, while a plain note has none', async () => {
+    await show(createElement(MapNote, { text: 'That object is no longer in view.' }));
+    expect(labelled('Look in the sky')).toBeUndefined();
+
+    requestMapNote('That object is no longer in view.', 'al-1');
+    await show(
+      createElement(MapNote, { text: 'That object is no longer in view.', alertId: 'al-1' }),
+    );
+    await press('Look in the sky');
+    await press('Look in the sky');
+    expect(mockRouter.push.mock.calls).toEqual([
+      [{ pathname: '/sky', params: { alertId: 'al-1' } }],
+    ]);
+    expect(pendingMapNote()).toBeNull();
+  });
+
+  test('a card opened any other way has no sky view', async () => {
+    await show(sheet({ aircraft: plane }));
+    expect(labelled('Aircraft details')).toBeDefined();
+    expect(labelled('Look in the sky')).toBeUndefined();
+  });
+
+  test('the sky button on the map opens the sky view for planes only', async () => {
+    await show(createElement(SkyButton));
+    await press('Open sky view');
+    expect(mockRouter.push.mock.calls).toEqual([['/sky']]);
+  });
+
+  test('the sky button is not offered to a signed-out visitor', async () => {
+    mockAuth.status = 'signed-out';
+    await show(createElement(SkyButton));
+    expect(labelled('Open sky view')).toBeUndefined();
+  });
 });
