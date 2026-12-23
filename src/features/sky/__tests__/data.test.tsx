@@ -29,6 +29,8 @@ jest.mock('expo-location', () => ({
   getCurrentPositionAsync: jest.fn(),
   watchPositionAsync: jest.fn(),
 }));
+const mockAuth = { status: 'signed-in' };
+jest.mock('@/auth', () => ({ useAuth: () => ({ state: mockAuth }) }));
 
 const PLACE: Observer = { lat: 45.25, lon: 10.5 };
 const os = jest.mocked(Location);
@@ -105,6 +107,7 @@ beforeEach(async () => {
   jest.resetAllMocks();
   jest.useFakeTimers();
   sent = [];
+  mockAuth.status = 'signed-in';
   appListeners.clear();
   await appState('active');
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
@@ -292,6 +295,20 @@ test('reads the alerted object path once, and reports an object that is gone wit
   await show(createElement(Track, { alertId: 'al-2', active: true }));
   await settle();
   expect(view.track).toEqual({ status: 'ready', note: null, path, objectId: 'obj-1' });
+});
+
+test('waits for the session to be restored before reading the alerted object path', async () => {
+  serve(() => json({ object_id: 'obj-1', created_at: 1_700_000_000, path: [] }));
+  mockAuth.status = 'loading';
+  await show(createElement(Track, { alertId: 'al-1', active: true }));
+  await pass(10_000);
+  expect(view.track.status).toBe('loading');
+  expect(sent).toHaveLength(0);
+  mockAuth.status = 'signed-in';
+  await show(createElement(Track, { alertId: 'al-1', active: true }));
+  await settle();
+  expect(view.track).toMatchObject({ status: 'ready', objectId: 'obj-1' });
+  expect(sent).toHaveLength(1);
 });
 
 test('asks for the location once when it is undecided, and again only on request', async () => {
