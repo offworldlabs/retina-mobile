@@ -54,9 +54,11 @@ jest.mock('expo-location', () => ({
   getForegroundPermissionsAsync: jest.fn(),
   requestForegroundPermissionsAsync: jest.fn(),
   getBackgroundPermissionsAsync: jest.fn(),
+  requestBackgroundPermissionsAsync: jest.fn(),
   getCurrentPositionAsync: jest.fn(),
   watchPositionAsync: jest.fn(),
   hasStartedLocationUpdatesAsync: jest.fn(),
+  startLocationUpdatesAsync: jest.fn(),
   stopLocationUpdatesAsync: jest.fn(),
 }));
 jest.mock('expo-task-manager', () => ({ defineTask: jest.fn() }));
@@ -128,6 +130,17 @@ async function settle(until: () => boolean = () => false) {
 
 const provider = (children: ReactNode = null) =>
   createElement(QueryProvider, null, createElement(AlertLocationProvider, null, children));
+
+// What the alert settings screen sees, as of the last render.
+const screen = {} as { alerts?: BackgroundAlerts };
+function Screen() {
+  const { data } = useQuery(alertSettingsQuery(session.email));
+  const alerts = useBackgroundAlerts(alertsViewOf(data, useLocationPermission().permission));
+  useEffect(() => {
+    screen.alerts = alerts;
+  });
+  return null;
+}
 
 async function start() {
   root = createRoot();
@@ -332,16 +345,6 @@ test('a 429 to either sender holds both for its Retry-After', async () => {
 test('stops background updates left running with alerts off or fixed, the permission gone or no account, and tells the screen once', async () => {
   os.hasStartedLocationUpdatesAsync.mockResolvedValue(true);
   os.getBackgroundPermissionsAsync.mockResolvedValue(background('always'));
-  // What the alert settings screen sees, as of the last render.
-  const screen = {} as { alerts?: BackgroundAlerts };
-  function Screen() {
-    const { data } = useQuery(alertSettingsQuery(session.email));
-    const alerts = useBackgroundAlerts(alertsViewOf(data, useLocationPermission().permission));
-    useEffect(() => {
-      screen.alerts = alerts;
-    });
-    return null;
-  }
   const render = (withScreen: boolean) =>
     act(async () => root!.render(provider(withScreen && createElement(Screen))));
   const stops = () => os.stopLocationUpdatesAsync.mock.calls.length;
@@ -377,4 +380,33 @@ test('stops background updates left running with alerts off or fixed, the permis
 
   mockAuth.email = null;
   await expectStop(() => render(false));
+});
+
+test("a late answer to the phone's question turns the app-closed switch on, and a late refusal leaves it off", async () => {
+  // iOS keeps the app active under its question, and the request is told refused after 1.5 s.
+  let registered = false;
+  os.hasStartedLocationUpdatesAsync.mockImplementation(async () => registered);
+  os.startLocationUpdatesAsync.mockImplementation(async () => void (registered = true));
+  os.getBackgroundPermissionsAsync.mockResolvedValue(background('whenInUse'));
+  os.requestBackgroundPermissionsAsync.mockResolvedValue(background('whenInUse'));
+  const refused = { on: false, busy: false, problem: 'refused' };
+  const answerLate = async (scope: 'always' | 'whenInUse') => {
+    await act(async () => void (await screen.alerts!.turnOn()));
+    expect(screen.alerts).toMatchObject(refused);
+    os.getBackgroundPermissionsAsync.mockResolvedValue(background(scope));
+    await appState('inactive');
+    await appState('active');
+    await settle();
+  };
+  root = createRoot();
+  await act(async () => root!.render(provider(createElement(Screen))));
+  await settle(() => screen.alerts?.available === true);
+
+  await answerLate('whenInUse');
+  expect(screen.alerts).toMatchObject(refused);
+  expect(os.startLocationUpdatesAsync).not.toHaveBeenCalled();
+
+  await answerLate('always');
+  expect(os.startLocationUpdatesAsync).toHaveBeenCalledTimes(1);
+  expect(screen.alerts).toMatchObject({ on: true, busy: false, problem: null });
 });

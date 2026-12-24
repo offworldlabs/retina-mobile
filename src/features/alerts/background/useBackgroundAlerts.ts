@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState } from 'react-native';
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 
 import { useAuth } from '@/auth';
 
@@ -8,6 +8,7 @@ import type { AlertsView } from '../model';
 import {
   backgroundAlertsSnapshot,
   dismissWithdrawn,
+  readBackgroundPermission,
   refreshBackgroundAlerts,
   requestBackgroundPermission,
   startBackgroundAlerts,
@@ -62,6 +63,9 @@ export function useBackgroundAlerts(view: AlertsView): BackgroundAlerts {
   const available = signedIn && view.kind === 'ready' && view.sharing;
   const availableRef = useRef(available);
   const pending = useRef(false);
+  // The phone's question may still be up. expo-location reports a refusal when an iPhone's is not
+  // answered within 1.5 s, and the late answer shows only as the app's return to `active`.
+  const askOpen = useRef(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<'refused' | 'failed' | null>(null);
 
@@ -69,20 +73,10 @@ export function useBackgroundAlerts(view: AlertsView): BackgroundAlerts {
     availableRef.current = available;
   }, [available]);
 
-  useEffect(() => {
-    void refreshBackgroundAlerts();
-    const subscription = AppState.addEventListener('change', (status) => {
-      if (status === 'active') void refreshBackgroundAlerts();
-    });
-    return () => {
-      subscription.remove();
-      dismissWithdrawn();
-    };
-  }, []);
-
   const run = async <T>(busyAnswer: T, task: () => Promise<T>): Promise<T> => {
     if (pending.current) return busyAnswer;
     pending.current = true;
+    askOpen.current = false;
     setBusy(true);
     setFailure(null);
     dismissWithdrawn();
@@ -94,25 +88,57 @@ export function useBackgroundAlerts(view: AlertsView): BackgroundAlerts {
     }
   };
 
+  const start = async (): Promise<TurnOnResult> => {
+    // Alerts may have changed while the system asked.
+    const started = await startBackgroundAlerts({ signedIn, live: availableRef.current });
+    if (started.ok) return started;
+    if (UNAVAILABLE.includes(started.reason)) return { ok: false, reason: 'unavailable' };
+    if (started.reason === 'background-refused') {
+      setFailure('refused');
+      return { ok: false, reason: 'needs-settings' };
+    }
+    setFailure('failed');
+    return { ok: false, reason: 'failed' };
+  };
+
   const turnOn = () =>
     run<TurnOnResult>({ ok: false, reason: 'busy' }, async () => {
       if (!availableRef.current) return { ok: false, reason: 'unavailable' };
+      askOpen.current = true;
       const answer = await requestBackgroundPermission();
       if (answer !== 'granted') {
-        setFailure('refused');
-        return { ok: false, reason: answer };
+        // The app may have come back with the answer before the request ended.
+        const late = !askOpen.current && (await readBackgroundPermission()) === true;
+        if (!late) {
+          setFailure('refused');
+          return { ok: false, reason: answer };
+        }
       }
-      // Alerts may have changed while the system asked.
-      const started = await startBackgroundAlerts({ signedIn, live: availableRef.current });
-      if (started.ok) return started;
-      if (UNAVAILABLE.includes(started.reason)) return { ok: false, reason: 'unavailable' };
-      if (started.reason === 'background-refused') {
-        setFailure('refused');
-        return { ok: false, reason: 'needs-settings' };
-      }
-      setFailure('failed');
-      return { ok: false, reason: 'failed' };
+      askOpen.current = false;
+      return start();
     });
+
+  const onAppState = useEffectEvent(async (status: AppStateStatus) => {
+    // The question is answered over the app. Away from it only the phone's settings can allow the
+    // location, and that turns nothing on by itself.
+    if (status === 'background') askOpen.current = false;
+    if (status !== 'active') return;
+    void refreshBackgroundAlerts();
+    if (!askOpen.current) return;
+    askOpen.current = false;
+    // While the request still runs, turnOn reads the answer itself.
+    if (pending.current) return;
+    if ((await readBackgroundPermission()) === true) await run(undefined, start);
+  });
+
+  useEffect(() => {
+    void refreshBackgroundAlerts();
+    const subscription = AppState.addEventListener('change', (status) => void onAppState(status));
+    return () => {
+      subscription.remove();
+      dismissWithdrawn();
+    };
+  }, []);
 
   const on = available && snapshot.on;
   return {
@@ -122,6 +148,9 @@ export function useBackgroundAlerts(view: AlertsView): BackgroundAlerts {
     problem: on ? null : (failure ?? (snapshot.withdrawn ? 'withdrawn' : null)),
     turnOn,
     turnOff: () => run(undefined, stopBackgroundAlerts),
-    openSettings: openLocationSettings,
+    openSettings: () => {
+      askOpen.current = false;
+      return openLocationSettings();
+    },
   };
 }
