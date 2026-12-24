@@ -52,12 +52,12 @@ const textsIn = (node: Node | string): string[] =>
 let root: ReturnType<typeof createRoot>;
 const screen = () =>
   createElement(SafeAreaProvider, { initialMetrics }, createElement(PassesScreen));
-const serverSays = (satellites: 'on' | 'off' | 'unknown') =>
+const serverSays = (satellites: 'on' | 'off' | 'unknown', why?: 'asking' | 'failed') =>
   jest.mocked(useSkySources).mockReturnValue({
     satellites,
     balloons: satellites,
     launches: satellites,
-    unknownBecause: satellites === 'unknown' ? 'asking' : null,
+    unknownBecause: why ?? null,
     satellitesLastOff: satellites === 'off',
   });
 const passRows = () => root.container.queryAll((node) => node.props.testID === 'satellite-pass');
@@ -167,14 +167,15 @@ it('says satellites are turned off on the server only once the server has said s
   // Switched off, the server answers like one that has no satellites at the moment.
   const down = 'Satellites are not available right now.';
   jest.mocked(useSatellites).mockReturnValue({ elements: [], status: 'unavailable', note: down });
-  const shown = async (satellites: 'on' | 'off' | 'unknown') => {
-    serverSays(satellites);
+  const shown = async (...said: Parameters<typeof serverSays>) => {
+    serverSays(...said);
     await act(async () => root.render(screen()));
     return textsIn(root.container);
   };
 
   const outage = ['Could not get your location.', 'Try again', down];
-  expect(await shown('unknown')).toEqual(outage);
+  expect(await shown('unknown', 'asking')).toEqual(['Could not get your location.', 'Try again']);
+  expect(await shown('unknown', 'failed')).toEqual(outage);
   expect(await shown('off')).toEqual(['Satellites are turned off on this server.']);
   expect(await shown('on')).toEqual(outage);
 });

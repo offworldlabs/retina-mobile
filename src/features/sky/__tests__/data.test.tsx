@@ -639,6 +639,28 @@ test('asks again a minute after satellites and launches could not be loaded', as
   expect([asksFor('satellites'), asksFor('launches')]).toEqual([2, 2]);
 });
 
+test('keeps the notes while it asks again which sources are on, after it could not learn that', async () => {
+  const none = { available: false, stale: false, fetched_at: null, source: 'CelesTrak' };
+  const reply = ({ url }: Request) =>
+    url.endsWith('/sky/sources') ? json({}, 502) : json({ ...none, satellites: [] });
+  serve(reply);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const bodies = createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true });
+  await show(createElement(QueryClientProvider, { client }, bodies));
+  await settle();
+  const notes = [
+    'Satellites are not available right now.',
+    'Could not load weather balloons.',
+    'Could not load rocket launches.',
+  ];
+  expect(view.bodies.notes.map((note) => note.text)).toEqual(notes);
+  // The next ask is still out when the notes are read again.
+  serve(reply, 5_000);
+  await pass(61_000);
+  expect(asksFor('sources')).toBe(2);
+  expect(view.bodies.notes.map((note) => note.text)).toEqual(notes);
+});
+
 test('says when weather balloons and rocket launches are not available, without breaking the view', async () => {
   const down = { available: false, stale: false, fetched_at: null };
   serveFeeds(

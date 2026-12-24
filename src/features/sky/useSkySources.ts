@@ -12,9 +12,9 @@ export type SkySourcesState = {
   balloons: SourceSwitch;
   launches: SourceSwitch;
   /**
-   * Why every source is unknown while a screen asks: the first answer is still on its way, the
-   * last ask failed, or the server refused the session. Null once an answer says which are on, and
-   * while no screen asks.
+   * Why every source is unknown while a screen asks: the first ask is still out, an ask failed
+   * and no answer has come since, however often it is asked again, or the server refused the
+   * session. Null once an answer says which are on, and while no screen asks.
    */
   unknownBecause: 'asking' | 'failed' | 'refused' | null;
   /**
@@ -72,9 +72,10 @@ function nextRequestAt({ status, error, dataUpdatedAt, errorUpdatedAt }: Attempt
 }
 
 // Each source's switch from the last answer; every one unknown until it arrives and after a failed
-// ask, which keeps no earlier answer.
+// ask, which keeps no earlier answer. Asked again before any answer, a failed query is back to
+// pending with no error, and only `errorUpdatedAt` still tells it from the first ask.
 function switchesOf(
-  { status, error }: Pick<Attempt, 'status' | 'error'>,
+  { status, error, errorUpdatedAt }: Omit<Attempt, 'dataUpdatedAt'>,
   answer: SkySources | undefined,
 ): Switches {
   if (status === 'success' && answer !== undefined) {
@@ -85,7 +86,9 @@ function switchesOf(
       unknownBecause: null,
     };
   }
-  if (status === 'pending') return { ...UNKNOWN, unknownBecause: 'asking' };
+  if (status === 'pending' && errorUpdatedAt === 0) {
+    return { ...UNKNOWN, unknownBecause: 'asking' };
+  }
   return { ...UNKNOWN, unknownBecause: error instanceof UnauthorizedError ? 'refused' : 'failed' };
 }
 
@@ -136,7 +139,7 @@ export function useSkySources(active: boolean): SkySourcesState {
   }, [asking, dueAt, queryClient, refetch]);
 
   const { satellites, balloons, launches, unknownBecause } = asking
-    ? switchesOf({ status, error }, data)
+    ? switchesOf({ status, error, errorUpdatedAt }, data)
     : IDLE;
   const satellitesLastOff = data?.satellites === false;
   return useMemo(

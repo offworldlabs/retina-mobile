@@ -299,11 +299,18 @@ export function PassesScreen() {
       <Action key="location-action" label="Try again" onPress={requestLocation} />,
     );
   }
+  // An answer without satellites may only mean that the server has them switched off, so it is not
+  // an outage until the server has said. A failed or limited request is one either way.
+  const undecided =
+    sources.unknownBecause === 'asking' &&
+    (satellites.status === 'unavailable' || satellites.status === 'ready');
   const loadingElements =
-    noElements && !off && (satellites.status === 'idle' || satellites.status === 'loading');
+    noElements &&
+    !off &&
+    (satellites.status === 'idle' || satellites.status === 'loading' || undecided);
   if (off) {
     notes.push(<Notice key="satellites" text={SATELLITES_OFF_NOTE} />);
-  } else if (satellites.note !== null) {
+  } else if (satellites.note !== null && !loadingElements) {
     notes.push(<Notice key="satellites" text={satellites.note} />);
   } else if (noElements && !loadingElements) {
     notes.push(<Notice key="satellites" text={NO_SATELLITES_NOTE} />);
