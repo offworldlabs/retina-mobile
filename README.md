@@ -124,7 +124,7 @@ The bundle id and Android package are `retina.fm`. It is set once, as `APP_ID` i
 - `assets/images/icon.png`: a flat 1024 px icon, used for the old Android launcher icons
 - `assets/images/android-icon-*.png`: the Android adaptive icon layers, with the monochrome one for themed icons
 - `assets/images/splash-icon.png` and `splash-icon-dark.png`: the splash image in light and dark mode
-- `assets/images/notification-icon.png`: a 96 px white icon for Android notifications. It is meant for the `icon` option of the `expo-notifications` plugin, which `app.config.ts` doesn't have yet.
+- `assets/images/notification-icon.png`: a 96 px white icon for Android notifications, set as the `icon` of the `expo-notifications` plugin in `app.config.ts`
 
 The script needs `rsvg-convert` and `magick` (`brew install librsvg imagemagick`). The same SVG gives the same files, so a rerun changes nothing.
 

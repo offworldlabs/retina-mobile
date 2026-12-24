@@ -72,6 +72,8 @@ const PRIVACY_MANIFEST: PrivacyManifest = {
     keptForAppFunctionality('NSPrivacyCollectedDataTypeDeviceID'),
     // The labels an owner gives their nodes and the names they give their API keys.
     keptForAppFunctionality('NSPrivacyCollectedDataTypeOtherUserContent'),
+    // Where the phone is, or the fixed place chosen instead, which anomaly alerts are sent for.
+    keptForAppFunctionality('NSPrivacyCollectedDataTypePreciseLocation'),
   ],
 };
 
@@ -171,7 +173,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
         dark: { image: './assets/images/splash-icon-dark.png', backgroundColor: '#0d1b2a' },
       },
     ],
-    ['expo-notifications', { defaultChannel: 'node-status', color: '#3b82f6' }],
+    [
+      'expo-notifications',
+      {
+        icon: './assets/images/notification-icon.png',
+        defaultChannel: 'node-status',
+        color: '#3b82f6',
+      },
+    ],
     [
       'expo-location',
       {
