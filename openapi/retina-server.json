@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "retina-server API",
-    "description": "The RETINA server's HTTP API. The paths under `/v1/nodes` are the RETINA node\ningest contract, generated from the server and versioned as a unit; everything\nelse is internal to the map, the dashboard and the admin surfaces. The tower\nsearch this app was named for now lives in tower-finder-service, which every\nvhost reaches directly through nginx.\n\n## Error taxonomy\n\nEvery refusal under `/v1/nodes` carries `Error`, whose required key is `error`\nand whose optional `detail` names a field rather than describing it. The rest of\nthis API answers in FastAPI's `{\"detail\": ...}`, which its own callers parse.\n\n| Status | Means |\n|---|---|\n| `400` | The body was refused. `invalid_config` for a configuration that failed validation, `invalid_contact` for contact details that failed it, `invalid_claim` for an address that failed it, `invalid_body` for a body that failed the schema |\n| `401` | The bearer token is bad, revoked or expired |\n| `403` | Registration refused, without saying why |\n| `409` | The frame names a `config_version` this server never issued, or the node already has an owner |\n| `413` | The body exceeded the cap for its path |\n| `429` | Rate limited |\n| `503` | `mail_unavailable`: this server cannot send mail, so nothing was sent and nothing was recorded |\n\nOne refusal does not carry `Error`, and it is the only one: the `409` on\n`PUT /v1/nodes/claim` answers with `ClaimResponse` instead. Nothing the node can\nchange makes that request succeed, so what it needs is not a slug naming the\nfield it got wrong but the address that already owns the node, which it\nreconciles against without a second call. Every other refusal under this prefix\nwears `Error`.\n\n`403` is deliberately opaque: unknown device, not yet accepted by Mender,\nalready holding a valid token and in cooldown are one response, at one latency,\nwith one `Retry-After`. Registration is limited per `node_id` and answers that\nsame `403` rather than a `429`, since a distinct status would confirm to an\nunauthenticated caller that the identity it named is one the server tracks.\n\nA path under the prefix this server does not route, or a routed one called with\nthe wrong method, answers in this same taxonomy too, as `{\"error\": \"not_found\"}`\nor `{\"error\": \"method_not_allowed\"}` respectively. Neither is a per-operation\nresponse, so neither is declared on any individual operation below.\n\n## Retry semantics: `x-retry` and `x-terminal`\n\nOpenAPI has no vocabulary for either, so these two extensions are invented here\nand carried on the response object. A node acts on a field rather than on\nsomeone's reading of a paragraph.\n\n`x-retry` says what may be done with the identical request:\n\n| Value | Meaning |\n|---|---|\n| `never` | Resending it unchanged cannot succeed. Something has to change first, and the response's description says what |\n| `retry-after` | Honour the `Retry-After` header, then retry, backing off with jitter |\n| `backoff` | Retry with exponential backoff and jitter |\n\n`x-terminal: true` says the condition will not clear by anything the node can do:\nit needs an operator. Only a refused credential is terminal, and the response\nthat carries it is the one case where continuing to retry makes things worse.\n\n## Body cap: `x-max-body-bytes`\n\nEach operation carries `x-max-body-bytes`: the `Content-Length` ceiling checked\nahead of parsing, past which the request answers `413`. Declared on the\noperation rather than the response, since it describes what the operation\naccepts rather than how to react to a refusal.\n",
+    "description": "The RETINA server's HTTP API. The paths under `/v1/nodes` are the RETINA node\ningest contract, generated from the server and versioned as a unit; everything\nelse is internal to the map, the dashboard and the admin surfaces. The tower\nsearch this app was named for now lives in tower-finder-service, which every\nvhost reaches directly through nginx.\n\n## Error taxonomy\n\nEvery refusal under `/v1/nodes` carries `Error`, whose required key is `error`\nand whose optional `detail` names a field rather than describing it. The rest of\nthis API answers in FastAPI's `{\"detail\": ...}`, which its own callers parse.\n\n| Status | Means |\n|---|---|\n| `400` | The body was refused. `invalid_config` for a configuration that failed validation, `invalid_contact` for contact details that failed it, `invalid_claim` for an address that failed it, `invalid_body` for a body that failed the schema |\n| `401` | The bearer token is bad, revoked or expired |\n| `403` | Registration refused, without saying why |\n| `409` | The frame names a `config_version` this server never issued, or the node already has an owner |\n| `413` | The body exceeded the cap for its path |\n| `429` | Rate limited |\n| `503` | `mail_unavailable`: this server cannot send mail, so nothing was sent and nothing was recorded |\n\nOne refusal does not carry `Error`, and it is the only one: the `409` on\n`PUT /v1/nodes/claim` answers with `ClaimResponse` instead. Nothing the node can\nchange makes that request succeed, so what it needs is not a slug naming the\nfield it got wrong but the address that already owns the node, which it\nreconciles against without a second call. Every other refusal under this prefix\nwears `Error`.\n\n`403` is deliberately opaque: unknown device, not yet accepted by Mender, a\nsignature that does not verify or is missing where one is needed, registered and\nnot yet allowed to register again, and in cooldown are one response, at one\nlatency, with one `Retry-After`. Registration is limited per `node_id` and\nanswers that same `403` rather than a `429`, since a distinct status would\nconfirm to an unauthenticated caller that the identity it named is one the\nserver tracks.\n\nA path under the prefix this server does not route, or a routed one called with\nthe wrong method, answers in this same taxonomy too, as `{\"error\": \"not_found\"}`\nor `{\"error\": \"method_not_allowed\"}` respectively. Neither is a per-operation\nresponse, so neither is declared on any individual operation below.\n\n## Retry semantics: `x-retry` and `x-terminal`\n\nOpenAPI has no vocabulary for either, so these two extensions are invented here\nand carried on the response object. A node acts on a field rather than on\nsomeone's reading of a paragraph.\n\n`x-retry` says what may be done with the identical request:\n\n| Value | Meaning |\n|---|---|\n| `never` | Resending it unchanged cannot succeed. Something has to change first, and the response's description says what |\n| `retry-after` | Honour the `Retry-After` header, then retry, backing off with jitter |\n| `backoff` | Retry with exponential backoff and jitter |\n\n`x-terminal: true` says the condition will not clear by anything the node can do:\nit needs an operator. Only a refused credential is terminal, and the response\nthat carries it is the one case where continuing to retry makes things worse.\n\n## Body cap: `x-max-body-bytes`\n\nEach operation carries `x-max-body-bytes`: the `Content-Length` ceiling checked\nahead of parsing, past which the request answers `413`. Declared on the\noperation rather than the response, since it describes what the operation\naccepts rather than how to react to a refusal.\n",
     "version": "0.1.0"
   },
   "paths": {
@@ -2495,6 +2495,142 @@
         }
       }
     },
+    "/api/auth/me/nodes/{node_id}/reregistration": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "My Node Reregistration",
+        "description": "Whether the caller's node waits to register again, and the approval that\nwould let it (services/reregistration.py, status).",
+        "operationId": "my_node_reregistration_api_auth_me_nodes__node_id__reregistration_get",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Allow My Node Reregistration",
+        "description": "Let the caller's node register again, once, until the approval expires,\nand answer with its status. An approval the node already has is replaced\nby this one, and the node's registration attempts start over. 409, and\nnothing changed, when the key of the held attempt is no longer the\n`held_key` sent.",
+        "operationId": "allow_my_node_reregistration_api_auth_me_nodes__node_id__reregistration_post",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AllowReregistration"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Cancel My Node Reregistration",
+        "description": "Withdraw the approval for the caller's node to register again, whoever\ngave it, and answer with its status. With none to withdraw, nothing\nchanges.",
+        "operationId": "cancel_my_node_reregistration_api_auth_me_nodes__node_id__reregistration_delete",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/auth/me/aircraft": {
       "get": {
         "tags": [
@@ -3882,6 +4018,248 @@
         }
       }
     },
+    "/api/admin/fleet-data": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Fleet Data",
+        "description": "What operators have written down about each node, keyed by node_id, with the types a node may be.",
+        "operationId": "admin_fleet_data_api_admin_fleet_data_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fleet-history": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Fleet History",
+        "description": "The fleet day by day: each node's state and figures, and the releases that went out, oldest first.",
+        "operationId": "admin_fleet_history_api_admin_fleet_history_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fleet-history/record": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Record Fleet History",
+        "description": "Bring today's record up to date: the fleet as it stands now, under today's UTC date.\n\nThe hourly task does the same on its own; this is the page's Refresh, for not waiting out the hour.",
+        "operationId": "admin_record_fleet_history_api_admin_fleet_history_record_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fleet-history/import": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Import Fleet History",
+        "description": "Lay a history kept elsewhere under the one on file: days the server has no record of are added, and what it\nrecorded itself is kept. For bringing in the days from before the server kept its own. The body is a history as\nGET /fleet-history gives one.",
+        "operationId": "admin_import_fleet_history_api_admin_fleet_history_import_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fleet-issues/import": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Import Fleet Issues",
+        "description": "Bring in issues kept elsewhere, with their rules, levels and categories: an issue already on file is left as\nit is, and the rest are added. The body is what GET /fleet-issues gives.",
+        "operationId": "admin_import_fleet_issues_api_admin_fleet_issues_import_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fleet-issues/sync": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Sync Fleet Check",
+        "description": "Bring the issues in line with one run of the fleet check, which finds what the server cannot (Mender,\nCloudflare): its new issues are opened, the ones it still has are kept going, and the ones it no longer has are\nclosed. The kinds the server judges itself, on the nodes it hears from, are left to the daily check. The body is\nthe run: its date and every issue it has open.",
+        "operationId": "admin_sync_fleet_check_api_admin_fleet_issues_sync_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fleet-issues": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Fleet Issues",
+        "description": "What went wrong on each node and the follow-up to it, as the fleet check recorded it.",
+        "operationId": "admin_fleet_issues_api_admin_fleet_issues_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fleet-issues/{issue_id}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Update Fleet Issue",
+        "description": "Set the follow-up, severity, status or known mark on one issue. Touches the fleet issues file and nothing else.",
+        "operationId": "admin_update_fleet_issue_api_admin_fleet_issues__issue_id__put",
+        "parameters": [
+          {
+            "name": "issue_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Issue Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FleetIssueUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/fleet-data/{node_id}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Update Fleet Data",
+        "description": "Set the fields sent on one node's entry. Touches the fleet data file and nothing else.",
+        "operationId": "admin_update_fleet_data_api_admin_fleet_data__node_id__put",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FleetDataUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/admin/nodes/{node_id}/claim": {
       "get": {
         "tags": [
@@ -3972,6 +4350,142 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/admin/nodes/{node_id}/reregistration": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Node Reregistration",
+        "description": "Whether a node waits to register again, and the approval that would let\nit, as its owner sees them (services/reregistration.py, status).",
+        "operationId": "admin_node_reregistration_api_admin_nodes__node_id__reregistration_get",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Allow Node Reregistration",
+        "description": "Let a registered node register again, once, until the approval expires,\nwhoever owns it, and answer with its status. An approval the node already\nhas, its owner's included, is replaced by this one, and its registration\nattempts start over. 409, and nothing changed, when the key of the held\nattempt is no longer the `held_key` sent.",
+        "operationId": "admin_allow_node_reregistration_api_admin_nodes__node_id__reregistration_post",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AllowReregistration"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Admin Cancel Node Reregistration",
+        "description": "Withdraw a node's approval to register again, whoever gave it, and\nanswer with its status. With none to withdraw, nothing changes.",
+        "operationId": "admin_cancel_node_reregistration_api_admin_nodes__node_id__reregistration_delete",
+        "parameters": [
+          {
+            "name": "node_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Node Id"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -5814,8 +6328,34 @@
           "registration"
         ],
         "summary": "Register a node and obtain its bearer token.",
-        "description": "Unauthenticated. Called once, when the node has a `node_id` but no token.\n\n## Preconditions\n\nThe node must be enrolled with and accepted by Mender before it registers. The server asks\nMender directly, while the request is open, so a node registering in the gap between\nenrolling and being accepted is refused and must retry.\n\n## Failure handling\n\nRegistration failures are deliberately opaque: unknown device, device not yet accepted by\nMender, node already registered and holding a valid token, and an identity in cooldown all\nanswer the same `403`, at the same latency, with the same `Retry-After`. Rate limiting\nanswers it too. Each response carries `x-retry`, which is the field to act on.\n\nRegistration is limited per `node_id` at 5 an hour and 20 a day. An ordinary node uses a\nhandful of attempts in its lifetime, so this only bites a retry loop with no backoff, and\nthe backoff is worth making real and jittered: a CGNAT pool rebooting together is a case\nthe server is sized for, but a hot loop is not.\n\n## Recovering a node that has lost its token\n\nA reflashed board comes back with the same `node_id`, a new Mender keypair and no token. On\nthe wire that is indistinguishable from somebody enrolling a keypair of their own under that\nidentity, so registering again revokes the previous token and is alerted on. There is\nnothing to build for it, but it is worth knowing when a reflashed board sits in a retry loop\nand the logs say nothing useful: the reason is on the server side.",
+        "description": "Unauthenticated. Called once, when the node has a `node_id` but no token.\n\n## Preconditions\n\nThe node must be enrolled with and accepted by Mender before it registers. The server asks\nMender directly, while the request is open, so a node registering in the gap between\nenrolling and being accepted is refused and must retry.\n\n## Signing the registration\n\nA node signs every registration it sends with its device key, the private key whose public\nhalf it enrolled with. The signature is over four lines of ASCII, joined by single line feeds\nwith none after the last:\n\n1. `retina-node-registration-v1`\n2. the `node_id`, as in the body\n3. the `Retina-Node-Timestamp` header, exactly as sent\n4. the SHA-256 of the body, as 64 lowercase hex digits\n\nThe hash is over the exact bytes sent, so serialise the body once, then hash and send those\nbytes. For the node `ret0a1b2c3d` at Unix time 1790000000, with a body cut down for this\nexample to the 25 bytes `{\"node_id\":\"ret0a1b2c3d\"}`, the text to sign is\n\n```\nretina-node-registration-v1\nret0a1b2c3d\n1790000000\naaae71823b9e8b4306e7a3a0c5a9386838064e0a439dce3832eb69d490761add\n```\n\nand the request carries both headers, the signature being a placeholder here:\n\n```\nRetina-Node-Timestamp: 1790000000\nRetina-Node-Signature: v1=c2hvcnRlbmVkIGZvciB0aGUgZXhhbXBsZQ==\n```\n\nThe timestamp is Unix time in whole seconds, 1 to 12 digits. The signature header is `v1=`\nfollowed by the signature in standard base64 with padding. The key's type says how to sign:\n\n| Key | Signature |\n|---|---|\n| Ed25519 | Ed25519 over the text itself, not prehashed |\n| ECDSA P-256 | ECDSA with SHA-256, DER-encoded |\n| RSA, 2048 to 4096 bits | PKCS#1 v1.5 with SHA-256 |\n\nThe type is not named on the wire: the server takes it from the key it holds for the node.\nA key of any other type or size is not usable.\n\nSend both headers or neither. When either is there, anything other than one well-formed value\nof each with a signature that verifies is refused, with the same `403` as every failure below.\n\nThe timestamp has to be within 10 minutes of the server's clock, by default. Use the server's\ntime rather than the board's, which may not be set yet: the `Date` header of its last answer\nplus the time since. Before any answer there is only the board's clock. If that is wrong the\nfirst attempt is refused, and the `Date` on the refusal gets the next one in. Sign each\nattempt anew.\n\nA node without a usable key registers without the headers. A server may be set to require\nthem, and once a node has registered with a signature it always needs one.\n\n## Failure handling\n\nRegistration failures are deliberately opaque: unknown device, device not yet accepted by\nMender, a signature that does not verify or is missing where one is needed, a registered node\nnot yet allowed to register again, and an identity in cooldown all answer the same `403`, at\nthe same latency, with the same `Retry-After`. Rate limiting answers it too. Each response\ncarries `x-retry`, which is the field to act on.\n\nRegistration is limited per `node_id` at 5 an hour and 20 a day. An ordinary node uses a\nhandful of attempts in its lifetime. One waiting to be allowed to register again can use\nthem all, and gets them back when it is allowed. The backoff is worth making real and\njittered: a CGNAT pool rebooting together is a case the server is sized for, but a hot\nloop is not.\n\n## Recovering a node that has lost its token\n\nA reflashed board comes back with the same `node_id`, a new Mender keypair and no token. A\n`node_id` that is already registered registers again only once its owner has allowed it on\nthe node's page in the dashboard, or an administrator has, or, for a node with no verified\nowner, once nothing has been heard from it for a while. Until then it gets the same `403`,\nand its verified owner, if it has one, is told by mail that it tried, at most once every\n6 hours. An approval given after a signed attempt admits only the key that signed it, and a\nsignature does not replace the approval. Registering again revokes the previous token.\nThere is nothing to build for it, but it is worth knowing when a reflashed board sits in a\nretry loop and the logs say nothing useful: it is waiting for that approval.",
         "operationId": "registerNode",
+        "parameters": [
+          {
+            "description": "When the registration was signed, as Unix time in whole seconds. Sent with `Retina-Node-Signature` or not at all.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 12,
+              "pattern": "^[0-9]{1,12}$"
+            },
+            "example": "1790000000",
+            "name": "Retina-Node-Timestamp",
+            "in": "header"
+          },
+          {
+            "description": "`v1=` and the signature by the node's device key, in standard base64 with padding. The operation's description says what is signed and how.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024,
+              "pattern": "^v1=[A-Za-z0-9+/]+={0,2}$"
+            },
+            "example": "v1=c2hvcnRlbmVkIGZvciB0aGUgZXhhbXBsZQ==",
+            "name": "Retina-Node-Signature",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -5850,7 +6390,7 @@
             "x-terminal": false
           },
           "403": {
-            "description": "Refused, without saying why. Unknown device, not yet accepted by Mender, already holding a valid token, and an identity in cooldown are one response, at one latency, with one `Retry-After`. It is also the normal answer while Mender acceptance is pending, and the answer to a node registering too often, so a node that has just been flashed should expect it and keep retrying.",
+            "description": "Refused, without saying why. Unknown device, not yet accepted by Mender, a signature that does not verify or is missing where one is needed, and an identity in cooldown are one response, at one latency, with one `Retry-After`. A node that is already registered gets it too until its owner allows it to register again on the node's page in the dashboard, or an administrator does, or, for a node with no verified owner, until it has been silent for a while. It is also the normal answer while Mender acceptance is pending, and the answer to a node registering too often, so a node that has just been flashed should expect it and keep retrying.",
             "headers": {
               "Retry-After": {
                 "description": "Seconds to wait before retrying. Honour it, then back off with jitter.",
@@ -7665,6 +8205,25 @@
         "title": "Agreements",
         "description": "Three separately versioned records, because they are withdrawn separately."
       },
+      "AllowReregistration": {
+        "properties": {
+          "held_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Held Key"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "AllowReregistration",
+        "description": "The optional body of an approval, the owner's or an administrator's.\nWithout one, or with `held_key` left out, whatever attempt is held now is\nthe one allowed."
+      },
       "AnomalyAlertChange": {
         "properties": {
           "enabled": {
@@ -9155,6 +9714,187 @@
         ],
         "title": "FixedLocation",
         "description": "A place, in degrees."
+      },
+      "FleetDataUpdate": {
+        "properties": {
+          "system_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Name"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "contact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Type"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "connection": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection"
+          },
+          "ram_gb": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ram Gb"
+          },
+          "est_power_w": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Est Power W"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "State"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FleetDataUpdate",
+        "description": "The fields to set on a node. One left out is left as it is; an empty\none is cleared."
+      },
+      "FleetIssueUpdate": {
+        "properties": {
+          "follow_up": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Follow Up"
+          },
+          "severity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Severity"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "known": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Known"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "FleetIssueUpdate",
+        "description": "What to set on an issue. One left out is left as it is; an empty\nfollow-up is cleared."
       },
       "GrantRequest": {
         "properties": {
