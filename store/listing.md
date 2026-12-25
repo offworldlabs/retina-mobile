@@ -69,12 +69,12 @@ Node alerts
 Turn on push notifications to hear when one of your nodes goes offline or comes back online. You can mute each node separately.
 
 Account
-Sign in with a link sent to your email. There is no password. A link works once and expires after 15 minutes. In the Account tab you can set a display name, change your sign-in address, see the devices you are signed in on and sign them out, and delete your account. With data API access you can also create and revoke keys.
+Sign in with a link or a code sent to your email. There is no password. The link and the code work once and expire after 15 minutes. In the Account tab you can set a display name, change your sign-in address, see the devices you are signed in on and sign them out, and delete your account. With data API access you can also create and revoke keys.
 
 RETINA follows your phone's light or dark setting. Map data © OpenStreetMap contributors and © CARTO.
 ```
 
-Count: 3599 characters. Limit: 4000 characters.
+Count: 3622 characters. Limit: 4000 characters.
 
 ### Keywords
 
@@ -130,12 +130,12 @@ Node alerts
 Turn on push notifications to hear when one of your nodes goes offline or comes back online. You can mute each node separately.
 
 Account
-Sign in with a link sent to your email. There is no password. A link works once and expires after 15 minutes. In the Account tab you can set a display name, change your sign-in address, see the devices you are signed in on and sign them out, and delete your account. With data API access you can also create and revoke keys.
+Sign in with a link or a code sent to your email. There is no password. The link and the code work once and expire after 15 minutes. In the Account tab you can set a display name, change your sign-in address, see the devices you are signed in on and sign them out, and delete your account. With data API access you can also create and revoke keys.
 
 RETINA follows your phone's light or dark setting. Map data © OpenStreetMap contributors and © CARTO.
 ```
 
-Count: 3599 characters. Limit: 4000 characters.
+Count: 3622 characters. Limit: 4000 characters.
 
 ## Fields Jehan fills
 
