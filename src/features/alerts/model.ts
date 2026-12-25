@@ -125,7 +125,8 @@ export const LOCATION_USE_TEXT: Record<AlertMode, string> = {
     'Your location is used to check for anomalous objects near you. It is sent while the app ' +
     "is open and, when 'Alert me when the app is closed' is on, also while it is closed. It is " +
     'deleted after 6 hours without an update, when you turn alerts off, when you sign out and ' +
-    'when you delete your account.',
+    'when you delete your account. If your phone is offline when you sign out, the 6 hours ' +
+    'apply.',
   fixed:
     'Your fixed place is used to check for anomalous objects near it. It is kept until you ' +
     'change it, turn alerts off or delete your account.',
