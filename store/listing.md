@@ -59,7 +59,7 @@ When you are signed in, open the sky view from the map and point your phone at t
 
 Anomaly alerts
 Get a notification when an anomalous object is detected near you. These alerts need an account and are off until you turn them on. You choose where from: your phone's location, or a fixed place you set yourself.
-With your phone's location, RETINA sends it to our server while the app is open, to check for anomalous objects near you. If you also turn on "Alert me when the app is closed", RETINA collects location data to alert you to anomalous objects near you even when the app is closed or not in use. That switch is off by default, and you can turn it off at any time. The server keeps only your latest location for these alerts. It deletes it after 6 hours without an update, when you turn alerts off, when you sign out and when you delete your account.
+With your phone's location, RETINA sends it to our server while the app is open, to check for anomalous objects near you. If you also turn on "Alert me when the app is closed", RETINA collects location data to alert you to anomalous objects near you even when the app is closed or not in use. That switch is off by default, and you can turn it off at any time. The server keeps only your latest location for these alerts. It deletes it after 6 hours without an update, when you turn alerts off, when you sign out and when you delete your account. If your phone is offline when you sign out, the 6 hours apply.
 With a fixed place, alerts do not follow your phone. The place is kept until you change it, turn alerts off or delete your account.
 
 Your nodes
@@ -74,7 +74,7 @@ Sign in with a link sent to your email. There is no password. A link works once 
 RETINA follows your phone's light or dark setting. Map data © OpenStreetMap contributors and © CARTO.
 ```
 
-Count: 3536 characters. Limit: 4000 characters.
+Count: 3599 characters. Limit: 4000 characters.
 
 ### Keywords
 
@@ -120,7 +120,7 @@ When you are signed in, open the sky view from the map and point your phone at t
 
 Anomaly alerts
 Get a notification when an anomalous object is detected near you. These alerts need an account and are off until you turn them on. You choose where from: your phone's location, or a fixed place you set yourself.
-With your phone's location, RETINA sends it to our server while the app is open, to check for anomalous objects near you. If you also turn on "Alert me when the app is closed", RETINA collects location data to alert you to anomalous objects near you even when the app is closed or not in use. That switch is off by default, and you can turn it off at any time. The server keeps only your latest location for these alerts. It deletes it after 6 hours without an update, when you turn alerts off, when you sign out and when you delete your account.
+With your phone's location, RETINA sends it to our server while the app is open, to check for anomalous objects near you. If you also turn on "Alert me when the app is closed", RETINA collects location data to alert you to anomalous objects near you even when the app is closed or not in use. That switch is off by default, and you can turn it off at any time. The server keeps only your latest location for these alerts. It deletes it after 6 hours without an update, when you turn alerts off, when you sign out and when you delete your account. If your phone is offline when you sign out, the 6 hours apply.
 With a fixed place, alerts do not follow your phone. The place is kept until you change it, turn alerts off or delete your account.
 
 Your nodes
@@ -135,7 +135,7 @@ Sign in with a link sent to your email. There is no password. A link works once 
 RETINA follows your phone's light or dark setting. Map data © OpenStreetMap contributors and © CARTO.
 ```
 
-Count: 3536 characters. Limit: 4000 characters.
+Count: 3599 characters. Limit: 4000 characters.
 
 ## Fields Jehan fills
 
