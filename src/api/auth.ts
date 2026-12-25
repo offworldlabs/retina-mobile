@@ -207,9 +207,19 @@ export async function readForAccount<T>(email: string, read: () => Promise<T>): 
   return value;
 }
 
-/** Mails a sign-in link that opens the app. A 429 when asked too often. */
-export async function requestMagicLink(email: string, client: ApiClient = api): Promise<void> {
-  await client.post('/api/auth/magic-link', { body: { email, client: 'app' } });
+/**
+ * Mails a sign-in link that opens the app, and a code to type instead. Resolves with the request
+ * the code belongs to, for `consumeSignInCode`, or null from a server that mails no codes. A 429
+ * when asked too often.
+ */
+export async function requestMagicLink(
+  email: string,
+  client: ApiClient = api,
+): Promise<string | null> {
+  const data: unknown = await client.post('/api/auth/magic-link', {
+    body: { email, client: 'app' },
+  });
+  return (isRecord(data) && stringOrNull(data.request)) || null;
 }
 
 /** Which address a mailed link signs in, without spending it. A 404 for a dead link. */
@@ -229,22 +239,46 @@ export async function previewMagicLink(
   return { email };
 }
 
+/** A session the server has opened for the app, and the account it signs in. */
+export interface OpenedSession {
+  sessionToken: string;
+  user: AccountUser;
+}
+
+function openedSessionOf(data: unknown, route: string): OpenedSession {
+  const { session_token: sessionToken, user } = (data ?? {}) as Record<string, unknown>;
+  const account = accountUserOf(user);
+  if (!isSessionToken(sessionToken) || !account) {
+    throw new InvalidResponseError(`${route}: expected { user: { id, email }, session_token }`);
+  }
+  return { sessionToken, user: account };
+}
+
 /** Spends a mailed link and opens a session for the app. A 400 for a link used or expired. */
 export async function consumeMagicLink(
   token: string,
   client: ApiClient = api,
-): Promise<{ sessionToken: string; user: AccountUser }> {
+): Promise<OpenedSession> {
   const data: unknown = await client.post('/api/auth/magic-link/consume', {
     body: { token, client: 'app' },
   });
-  const { session_token: sessionToken, user } = (data ?? {}) as Record<string, unknown>;
-  const account = accountUserOf(user);
-  if (!isSessionToken(sessionToken) || !account) {
-    throw new InvalidResponseError(
-      'POST /api/auth/magic-link/consume: expected { user: { id, email }, session_token }',
-    );
-  }
-  return { sessionToken, user: account };
+  return openedSessionOf(data, 'POST /api/auth/magic-link/consume');
+}
+
+/**
+ * Spends the code mailed for `request` and opens a session for the app. A 400 with a reason:
+ * `wrong_code`, or `expired` and `too_many_tries`, after which only a new mail helps. A 429 when
+ * tried too often.
+ */
+export async function consumeSignInCode(
+  request: string,
+  code: string,
+  client: ApiClient = api,
+): Promise<OpenedSession> {
+  const data: unknown = await client.post('/api/auth/magic-link/code', {
+    body: { request, code, client: 'app' },
+  });
+  return openedSessionOf(data, 'POST /api/auth/magic-link/code');
 }
 
 /** The account the current session signs in. */

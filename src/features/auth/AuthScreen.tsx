@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, type ReactNode } from 'react';
 import {
   Keyboard,
+  KeyboardAvoidingView,
   Platform,
   ScrollView,
   TextInput,
@@ -32,27 +33,35 @@ export function AuthScreen({ children, title, centered = false }: AuthScreenProp
   const viewportHeight = useRef(0);
   const contentHeight = useRef(0);
 
-  useEffect(() => {
-    if (Platform.OS !== 'ios') return;
-    // The keyboard insets lift only the focused field clear of the keyboard. Once it is up, scroll
-    // on to what follows the field, its submit button first, as far as the field stays in view.
-    const subscription = Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) => {
+  // The system lifts only the focused field clear of the keyboard. Once that is up, scroll on to
+  // what follows the field, its submit button first, as far as the field stays in view. `visible`
+  // is the height left above the keyboard.
+  const above = spacing.xl + (android ? insets.top : 0);
+  const scrollPastField = useCallback(
+    (visible: number) => {
       const input = TextInput.State.currentlyFocusedInput();
       const content = contentRef.current;
       if (!input || !content) return;
       // Never called for a field outside this screen.
       input.measureLayout(content, (_left, fieldTop) => {
-        // A modal sheet ends at the bottom of the screen, so the whole keyboard is over it.
-        const visible = viewportHeight.current - endCoordinates.height;
         const contentEnd = contentHeight.current - visible;
-        const y = Math.max(0, Math.min(fieldTop - spacing.xl, contentEnd));
+        const y = Math.max(0, Math.min(fieldTop - above, contentEnd));
         scrollRef.current?.scrollTo({ y, animated: true });
       });
-    });
-    return () => subscription.remove();
-  }, [spacing.xl]);
+    },
+    [above],
+  );
 
-  return (
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const subscription = Keyboard.addListener('keyboardDidShow', ({ endCoordinates }) =>
+      // A modal sheet ends at the bottom of the screen, so the whole keyboard is over it.
+      scrollPastField(viewportHeight.current - endCoordinates.height),
+    );
+    return () => subscription.remove();
+  }, [scrollPastField]);
+
+  const page = (
     <ScrollView
       ref={scrollRef}
       innerViewRef={contentRef}
@@ -60,12 +69,16 @@ export function AuthScreen({ children, title, centered = false }: AuthScreenProp
       contentInsetAdjustmentBehavior="automatic"
       // iOS insets the content by the keyboard measured against where the view is on screen;
       // KeyboardAvoidingView measures against the modal sheet and fell short by the sheet's top
-      // offset. Android resizes the window for the keyboard itself.
+      // offset.
       automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={android ? 'on-drag' : 'interactive'}
       onLayout={(event) => {
-        viewportHeight.current = event.nativeEvent.layout.height;
+        const { height } = event.nativeEvent.layout;
+        const shrunk = height < viewportHeight.current;
+        viewportHeight.current = height;
+        // Android's keyboard is up before the page shrinks for it.
+        if (android && shrunk) scrollPastField(height);
       }}
       onContentSizeChange={(_width, height) => {
         contentHeight.current = height;
@@ -89,5 +102,12 @@ export function AuthScreen({ children, title, centered = false }: AuthScreenProp
       ) : null}
       {children}
     </ScrollView>
+  );
+  if (!android) return page;
+  // Android draws edge to edge: the window does not shrink for the keyboard, so the page does.
+  return (
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.bgPrimary }}>
+      {page}
+    </KeyboardAvoidingView>
   );
 }

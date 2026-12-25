@@ -6,7 +6,23 @@ export interface StoredSession {
   email: string;
 }
 
+/**
+ * A sign-in mail this phone asked for, kept while its code is awaited: the system may close the
+ * app while its user reads the mail. `request` is what the code is sent back with; it signs
+ * nobody in without the code.
+ */
+export interface SignInRequest {
+  email: string;
+  request: string;
+  /** When the code stops working, in epoch ms. */
+  expiresAt: number;
+}
+
+/** How long a mailed link and code work (MAGIC_LINK_EXPIRY_S in the server's core/auth.py). */
+export const SIGN_IN_REQUEST_MS = 15 * 60_000;
+
 const KEY = 'retina.session';
+const REQUEST_KEY = 'retina.sign-in-request';
 // Readable after the first unlock, so later background work can use it, and never carried to
 // another device by a backup.
 const OPTIONS: SecureStore.SecureStoreOptions = {
@@ -89,4 +105,42 @@ export function clearSession(): Promise<void> {
   current = null;
   generation += 1;
   return serial(() => SecureStore.deleteItemAsync(KEY, OPTIONS));
+}
+
+function parseRequest(raw: string): SignInRequest | null {
+  try {
+    const kept: Partial<Record<keyof SignInRequest, unknown>> = JSON.parse(raw) ?? {};
+    const { email, request, expiresAt } = kept;
+    if (typeof email !== 'string' || typeof request !== 'string') return null;
+    if (typeof expiresAt !== 'number') return null;
+    // More than the full time left means the phone's clock was set back since.
+    const left = expiresAt - Date.now();
+    return left > 0 && left <= SIGN_IN_REQUEST_MS ? { email, request, expiresAt } : null;
+  } catch {
+    return null;
+  }
+}
+
+// None of the three below rejects. A store that fails only means that the request is not there
+// after a restart, and the person asks for a new mail.
+
+/** The kept sign-in request while its code can still work, else null and nothing stays kept. */
+export function restoreSignInRequest(): Promise<SignInRequest | null> {
+  return serial(async () => {
+    const raw = await SecureStore.getItemAsync(REQUEST_KEY, OPTIONS);
+    if (raw === null) return null;
+    const kept = parseRequest(raw);
+    if (!kept) await SecureStore.deleteItemAsync(REQUEST_KEY, OPTIONS);
+    return kept;
+  }).catch(() => null);
+}
+
+/** Keeps `request` in place of any before it. */
+export function keepSignInRequest(request: SignInRequest): Promise<void> {
+  const value = JSON.stringify(request);
+  return serial(() => SecureStore.setItemAsync(REQUEST_KEY, value, OPTIONS)).catch(() => undefined);
+}
+
+export function forgetSignInRequest(): Promise<void> {
+  return serial(() => SecureStore.deleteItemAsync(REQUEST_KEY, OPTIONS)).catch(() => undefined);
 }

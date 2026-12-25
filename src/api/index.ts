@@ -33,6 +33,7 @@ export {
 } from './account';
 export {
   consumeMagicLink,
+  consumeSignInCode,
   fetchMe,
   fetchMyNodes,
   logout,
@@ -41,6 +42,7 @@ export {
   readForAccount,
   requestMagicLink,
   type AccountUser,
+  type OpenedSession,
   type OwnerNode,
   type OwnerNodeStatus,
 } from './auth';
