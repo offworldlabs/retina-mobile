@@ -128,7 +128,7 @@ export const LOCATION_USE_TEXT: Record<AlertMode, string> = {
     'when you delete your account.',
   fixed:
     'Your fixed place is used to check for anomalous objects near it. It is kept until you ' +
-    'remove it, turn alerts off or delete your account.',
+    'change it, turn alerts off or delete your account.',
 };
 
 /** What the phone is asked for when alerts while the app is closed are turned on. */

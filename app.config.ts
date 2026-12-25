@@ -101,7 +101,7 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       'expo-location',
       {
         locationWhenInUsePermission:
-          'RETINA uses your location while the app is open, to alert you when an unusual object is near you or heading your way. It is deleted after 6 hours without an update, when alerts are turned off, when you sign out and when you delete your account. A place you save as fixed is kept until you change or remove it, turn alerts off or delete your account. The sky view, the satellite passes and the map also use your location while open, to show the aircraft, alerted object, satellites, stars, weather balloons and rocket launch sites around you, and do not store it.',
+          'RETINA uses your location while the app is open, to alert you when an unusual object is near you or heading your way. It is deleted after 6 hours without an update, when alerts are turned off, when you sign out and when you delete your account. A place you save as fixed is kept until you change it, turn alerts off or delete your account. The sky view, the satellite passes and the map also use your location while open, to show the aircraft, alerted object, satellites, stars, weather balloons and rocket launch sites around you, and do not store it.',
         locationAlwaysAndWhenInUsePermission:
           "RETINA uses your location to alert you to unusual objects near you, also while the app is closed if you turn on 'Alert me when the app is closed'. It is deleted after 6 hours without an update, or when you turn alerts off, sign out or delete your account.",
         locationAlwaysPermission: false,
