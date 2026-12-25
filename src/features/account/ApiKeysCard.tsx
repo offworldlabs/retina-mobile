@@ -130,7 +130,10 @@ export function ApiKeysCard({ email }: { email: string }) {
             <CodeLine code={BEARER_SAMPLE} />
             <ThemedText color="secondary">Websockets take:</ThemedText>
             <CodeLine code={SOCKET_SAMPLE} />
-            <ThemedText color="secondary">A key works only while your access is active.</ThemedText>
+            <ThemedText color="secondary">
+              A key works only while your access is active. Your keys share your limits: another key
+              adds no allowance.
+            </ThemedText>
           </View>
         ) : (
           <ThemedText color="secondary">
@@ -140,7 +143,9 @@ export function ApiKeysCard({ email }: { email: string }) {
             <ThemedText variant="mono">{BEARER_SAMPLE}</ThemedText>
             {'; websockets take '}
             <ThemedText variant="mono">{SOCKET_SAMPLE}</ThemedText>
-            {'. A key works only while your access is active.'}
+            {
+              '. A key works only while your access is active. Your keys share your limits: another key adds no allowance.'
+            }
           </ThemedText>
         )}
         {creating && <CreateKeyPanel email={email} onClose={() => setCreating(false)} />}
