@@ -131,15 +131,30 @@ export const LOCATION_USE_TEXT: Record<AlertMode, string> = {
     'change it, turn alerts off or delete your account.',
 };
 
-/** What the phone is asked for when alerts while the app is closed are turned on. */
-export const BACKGROUND_ASK_IOS =
-  "RETINA will ask for 'Always' location access, so your position is also sent while the app " +
-  'is closed, when you move a few hundred metres. iOS decides when to wake the app, so if you ' +
-  'swipe it away, alerts may stop until you open it again.';
+/** The store's prominent disclosure, shown before the system asks for the location for alerts. */
+export const LOCATION_DISCLOSURE = {
+  title: 'Location for anomaly alerts',
+  text:
+    'RETINA collects location data to alert you to anomalous objects near you, even when the app ' +
+    'is closed or not in use. While the app is closed, it does so only if you also turn on ' +
+    "'Alert me when the app is closed'.",
+} as const;
+
+/** The line under the switch for alerts while the app is closed. */
+export const BACKGROUND_USE_TEXT = {
+  android: 'Also sends your location while the app is closed.',
+  ios:
+    'Also sends your location while the app is closed. iOS decides when to wake the app, so if ' +
+    'you swipe it away, alerts may stop until you open it again.',
+} as const;
+
+export const BACKGROUND_ASK_TITLE = 'Location while the app is closed';
+
 /**
- * The Android notice before the permission, which is the store's prominent disclosure. The step
- * depends on the version: 11 and above open a settings page, 10 asks in a dialog, and below that
- * the location permission already covers it.
+ * The Android dialog before the background permission. It repeats the disclosure, because the
+ * location may have been allowed before without one, for the sky view. The step depends on the
+ * version: 11 and above open a settings page, 10 asks in a dialog, and below that the location
+ * permission already covers it.
  */
 export function backgroundAskAndroid(version: number | string): string {
   const api = Number(version);

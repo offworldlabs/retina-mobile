@@ -10,13 +10,15 @@ import { useTheme } from '@/theme';
 import { useBackgroundAlerts } from './background/useBackgroundAlerts';
 import {
   backgroundAskAndroid,
-  BACKGROUND_ASK_IOS,
+  BACKGROUND_ASK_TITLE,
   BACKGROUND_NOTES,
+  BACKGROUND_USE_TEXT,
   type ReadyAlertsView,
 } from './model';
+import { useAskFirst } from './useAskFirst';
 
-// The switch stays off while the explanation or a note opens below it, so a screen reader would
-// hear nothing of it. A live region reads out on Android only; iOS is told.
+// The switch stays off while a note opens below it, so a screen reader would hear nothing of it.
+// A live region reads out on Android only; iOS is told.
 function Announced({ text, children }: { text: string; children: ReactNode }) {
   useEffect(() => {
     if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(text);
@@ -25,20 +27,25 @@ function Announced({ text, children }: { text: string; children: ReactNode }) {
 }
 
 /**
- * The switch for alerts while the app is closed. Turning it on first explains what the phone is
- * asked for; only "Continue" asks, and a refusal or a later withdrawal turns the switch back off.
+ * The switch for alerts while the app is closed. On an iPhone turning it on asks at once; on
+ * Android a dialog first says what the location is for and what to choose, and only "Continue"
+ * asks. A refusal or a later withdrawal turns the switch back off.
  */
 export function BackgroundAlertsCard({ view }: { view: ReadyAlertsView }) {
   const background = useBackgroundAlerts(view);
   const { spacing } = useTheme();
+  const askFirst = useAskFirst();
   const [asking, setAsking] = useState(false);
   if (view.mode !== 'live' || !view.enabled) return null;
 
   const { on, busy, available, problem } = background;
-  const explaining = asking && available && !on;
-  const ask = Platform.OS === 'ios' ? BACKGROUND_ASK_IOS : backgroundAskAndroid(Platform.Version);
-  const proceed = async () => {
-    setAsking(false);
+  const turnOn = async () => {
+    if (Platform.OS !== 'ios') {
+      setAsking(true);
+      const agreed = await askFirst(BACKGROUND_ASK_TITLE, backgroundAskAndroid(Platform.Version));
+      setAsking(false);
+      if (!agreed) return;
+    }
     await background.turnOn();
   };
   return (
@@ -46,34 +53,16 @@ export function BackgroundAlertsCard({ view }: { view: ReadyAlertsView }) {
       <SwitchRow
         label="Alert me when the app is closed"
         value={on}
-        disabled={busy || !available}
+        disabled={busy || asking || !available}
         failed={false}
-        onChange={(value) => (value ? setAsking(true) : void background.turnOff())}
+        onChange={(value) => void (value ? turnOn() : background.turnOff())}
       />
       <ThemedText variant="caption" color="secondary">
         {available
-          ? 'Also sends your location while the app is closed.'
+          ? BACKGROUND_USE_TEXT[Platform.OS === 'ios' ? 'ios' : 'android']
           : 'Location has to be allowed first.'}
       </ThemedText>
-      {explaining ? (
-        <View style={{ gap: spacing.md }}>
-          <Announced text={ask}>
-            <Notice text={ask} />
-          </Announced>
-          <Button
-            label="Continue"
-            accessibilityHint="Your phone then asks for the location permission or opens its settings."
-            disabled={busy}
-            onPress={() => void proceed()}
-          />
-          <Button
-            label="Not now"
-            variant="secondary"
-            disabled={busy}
-            onPress={() => setAsking(false)}
-          />
-        </View>
-      ) : problem ? (
+      {problem ? (
         <View style={{ gap: spacing.md }}>
           <Announced text={BACKGROUND_NOTES[problem]}>
             <Notice tone="warning" text={BACKGROUND_NOTES[problem]} />
