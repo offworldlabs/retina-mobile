@@ -209,15 +209,17 @@ export async function readForAccount<T>(email: string, read: () => Promise<T>): 
 
 /**
  * Mails a sign-in link that opens the app, and a code to type instead. Resolves with the request
- * the code belongs to, for `consumeSignInCode`, or null from a server that mails no codes. A 429
+ * the code belongs to, for `consumeSignInCode`, or null from a server that mails no codes; asked
+ * again with the `request` already held, its code stays good until a newer one is mailed. A 429
  * when asked too often.
  */
 export async function requestMagicLink(
   email: string,
+  request: string | null = null,
   client: ApiClient = api,
 ): Promise<string | null> {
   const data: unknown = await client.post('/api/auth/magic-link', {
-    body: { email, client: 'app' },
+    body: { email, client: 'app', ...(request ? { request } : {}) },
   });
   return (isRecord(data) && stringOrNull(data.request)) || null;
 }

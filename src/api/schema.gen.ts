@@ -1005,18 +1005,20 @@ export interface paths {
          *     Answers 202 identically whether or not a link was minted and queued, and the
          *     caller's response time must not vary with that either. The alternative is
          *     an oracle for which addresses own receivers. So the response goes before
-         *     anything looks at the address: minting the link, which writes nothing for
-         *     an address at its cap, and queueing its mail run after it
-         *     (_mail_sign_in_link). The outbox's worker (services/mail_outbox.py) calls
-         *     the provider, so nothing waits on the provider, slow or down.
+         *     anything looks at the address or touches the database: recording the
+         *     request, minting the link, which writes nothing for an address at its cap,
+         *     and queueing its mail run after it (_mail_sign_in_link). The outbox's worker
+         *     (services/mail_outbox.py) calls the provider, so nothing waits on the
+         *     provider, slow or down.
          *
-         *     `request` in the answer is a handle for this one request. Whoever asked
-         *     keeps it and sends it with the code from the mail
+         *     `request` in the answer is a handle for what was asked. Whoever asked keeps
+         *     it and sends it with the code from the mail
          *     (`POST /api/auth/magic-link/code`), since a code signs in only with the
-         *     request it was mailed for. Every 202 carries a fresh one, made before
-         *     anything looks at the address and whether or not a mail follows, so it is as
-         *     silent about the address as the rest of the answer. The request is recorded
-         *     before the answer too, by the same write for every address.
+         *     request it was mailed for. Asking again, they send it here and are answered
+         *     the same one, so the code they have stays good until a newer one is mailed;
+         *     without one the answer carries a fresh one. That is decided by what was sent
+         *     alone, whether or not a mail follows and past the quota as well, so it is as
+         *     silent about the address as the rest of the answer.
          */
         post: operations["request_magic_link_api_auth_magic_link_post"];
         delete?: never;
@@ -4983,6 +4985,11 @@ export interface components {
              * @enum {string}
              */
             client: "web" | "app";
+            /**
+             * Request
+             * @description When asking again for the same address, the `request` the earlier ask answered. The code already mailed then stays good until a newer one is mailed.
+             */
+            request?: string | null;
         };
         /** NameEdit */
         NameEdit: {
@@ -6851,7 +6858,7 @@ export interface operations {
                     "application/json": components["schemas"]["SignedIn"];
                 };
             };
-            /** @description `wrong_code`: not the code mailed for this request; it may be typed again. `expired`: the request is unknown or older than 15 minutes, or its code or link was already used. `too_many_tries`: the request has had its 5 tries. The last two need a new mail. */
+            /** @description `wrong_code`: not the code mailed for this request; it may be typed again. `expired`: the request is unknown or was last asked for over 15 minutes ago, or its code or link was already used. `too_many_tries`: the request has had its 5 tries. The last two need a new mail. */
             400: {
                 headers: {
                     [name: string]: unknown;

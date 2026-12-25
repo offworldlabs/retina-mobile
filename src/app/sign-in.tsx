@@ -113,10 +113,10 @@ export default function SignInScreen() {
   const close = () => (router.canDismiss() ? router.dismiss() : router.replace('/'));
 
   /** Asks for a mail to `address`, goes to its step, and resolves whether it has a code. */
-  const ask = async (address: string): Promise<boolean> => {
+  const ask = async (address: string, held?: string | null): Promise<boolean> => {
     // From before the request, so the code is never taken to work for longer than it does.
     const expiresAt = Date.now() + SIGN_IN_REQUEST_MS;
-    const request = await requestMagicLink(address);
+    const request = await requestMagicLink(address, held);
     if (request) void keepSignInRequest({ email: address, request, expiresAt });
     showMail({ email: address, request });
     return request !== null;
@@ -146,7 +146,7 @@ export default function SignInScreen() {
     setSending(true);
     setResendNote(null);
     try {
-      const withCode = await ask(sent.email);
+      const withCode = await ask(sent.email, sent.request);
       const text = withCode ? 'Sent. Use the code in the newest mail.' : 'Sent again.';
       setResendNote({ text, failed: false });
     } catch (error) {

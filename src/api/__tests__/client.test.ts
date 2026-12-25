@@ -167,7 +167,7 @@ test('asks for a sign-in mail and spends its code with both in the request bodie
       ? json({ user, session_token: token })
       : json({ status: 'accepted', request: 'handle' }, 202),
   );
-  await expect(requestMagicLink('owner@example.com', client)).resolves.toBe('handle');
+  await expect(requestMagicLink('owner@example.com', null, client)).resolves.toBe('handle');
   await expect(consumeSignInCode('handle', 'WDJB-MJHT', client)).resolves.toEqual({
     sessionToken: token,
     user,
@@ -182,5 +182,5 @@ test('asks for a sign-in mail and spends its code with both in the request bodie
   ]);
 
   const older = stubbedClient(() => json({ status: 'accepted' }, 202));
-  await expect(requestMagicLink('owner@example.com', older.client)).resolves.toBeNull();
+  await expect(requestMagicLink('owner@example.com', null, older.client)).resolves.toBeNull();
 });

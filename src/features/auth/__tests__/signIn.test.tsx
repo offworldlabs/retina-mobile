@@ -174,6 +174,12 @@ test('a code that can no longer work gives way to a new mail and its request', a
     expect(sent.at(-1)![1]).toMatchObject({ request });
     await press('Use a different email');
   }
+  expect(sent.filter(([path]) => path === ASK).map(([, body]) => body)).toEqual([
+    { email: 'owner@example.com', client: 'app' },
+    { email: 'owner@example.com', client: 'app', request: 'handle-1' },
+    { email: 'owner@example.com', client: 'app' },
+    { email: 'owner@example.com', client: 'app', request: 'handle-5' },
+  ]);
 });
 
 test('the step with the code comes back after a restart, until another email is wanted', async () => {
