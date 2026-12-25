@@ -1,0 +1,76 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "solid": "srgb:0.23137,0.50980,0.96471,1.00000"
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "solid": "srgb:0.05098,0.10588,0.16471,1.00000"
+      }
+    }
+  ],
+  "groups": [
+    {
+      "layers": [
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.88627,0.90980,0.94118,1.00000"
+              }
+            }
+          ],
+          "image-name": "glyph-blip.svg",
+          "name": "glyph-blip"
+        },
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.21961,0.74118,0.97255,1.00000"
+              }
+            }
+          ],
+          "image-name": "glyph-echo.svg",
+          "name": "glyph-echo"
+        },
+        {
+          "fill-specializations": [
+            {
+              "appearance": "dark",
+              "value": {
+                "solid": "srgb:0.21961,0.74118,0.97255,1.00000"
+              }
+            }
+          ],
+          "image-name": "glyph-direct.svg",
+          "name": "glyph-direct",
+          "opacity": 0.45
+        }
+      ],
+      "position": {
+        "scale": 1.25,
+        "translation-in-points": [
+          0,
+          0
+        ]
+      },
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.5
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": "shared"
+  }
+}

@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" data-icon-scale="1.25">
+  <title>RETINA</title>
+  <desc>A broadcast tower lights an aircraft and the echo comes down to a receive node. Source of every app icon and splash image: see "App icon" in README.md.</desc>
+  <g id="background" data-light="#3b82f6" data-dark="#0d1b2a">
+    <rect width="1024" height="1024" fill="#3b82f6"/>
+  </g>
+  <g id="glyph-direct" fill="none" stroke="#ffffff" stroke-width="56" stroke-linecap="round" opacity="0.45" data-light="#ffffff" data-dark="#38bdf8" data-splash-light="#3b82f6" data-splash-dark="#38bdf8">
+    <path d="M322 610 L578.2 309.6"/>
+  </g>
+  <g id="glyph-echo" fill="#ffffff" stroke="#ffffff" stroke-linecap="round" stroke-linejoin="round" data-light="#ffffff" data-dark="#38bdf8" data-splash-light="#3b82f6" data-splash-dark="#38bdf8">
+    <path d="M578.2 309.6 L685.7 644.4" fill="none" stroke-width="56"/>
+    <path d="M322 548 L378 646 L266 646 Z" stroke-width="20"/>
+    <circle cx="685.7" cy="644.4" r="58" stroke="none"/>
+  </g>
+  <g id="glyph-blip" fill="#ffffff" data-light="#ffffff" data-dark="#e2e8f0" data-splash-light="#3b82f6" data-splash-dark="#38bdf8">
+    <circle cx="578.2" cy="309.6" r="80"/>
+  </g>
+</svg>
