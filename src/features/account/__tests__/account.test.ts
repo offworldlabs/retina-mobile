@@ -17,6 +17,7 @@ import ApiAccessScreen from '@/app/account/api-access';
 import { refreshedSessionOf } from '@/auth/AuthProvider';
 import { clearSession, saveSession } from '@/auth/tokenStore';
 
+import { ApiKeysCard } from '../ApiKeysCard';
 import { accessViewOf, keyRowsOf, sessionRowsOf } from '../model';
 import { SessionsSection } from '../SessionsSection';
 
@@ -209,6 +210,42 @@ test('reads the sessions each time they come into view, and never out of view or
   fetch.mockRestore();
   await clearSession();
   jest.useRealTimers();
+});
+
+test('shows why a key past the limit is refused, and reads the keys again', async () => {
+  const email = 'owner@example.com';
+  await saveSession({ token: 'b'.repeat(43), email });
+  const refusal =
+    'This account already has 20 keys. Revoke one you no longer use to create another.';
+  let keyReads = 0;
+  const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const { url, method } = input as Request;
+    if (method === 'POST') return Response.json({ detail: refusal }, { status: 409 });
+    if (url.endsWith('/access')) return Response.json({ entitled: true, kind: 'contributor' });
+    keyReads += 1;
+    return Response.json([]);
+  });
+  const root = createRoot();
+  const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  const find = (label: string) =>
+    root.container.queryAll((node) => node.props.accessibilityLabel === label)[0];
+  const press = async (label: string) => {
+    await act(async () => find(label).props.onClick({ nativeEvent: {} }));
+    await settle();
+  };
+  act(() => root.render(createElement(QueryProvider, null, createElement(ApiKeysCard, { email }))));
+  await settle();
+  await settle();
+  await press('Create key');
+  await act(async () => find('Name').props.onChangeText('Weather station'));
+  expect(keyReads).toBe(1);
+  await press('Create');
+  expect(root.container.queryAll((node) => node.children.includes(refusal))).not.toHaveLength(0);
+  expect(keyReads).toBe(2);
+  act(() => root.unmount());
+  queryClient.clear();
+  fetch.mockRestore();
+  await clearSession();
 });
 
 test('names the tab underneath on the API access back button, and never the tab group', () => {

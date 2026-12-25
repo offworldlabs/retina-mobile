@@ -341,8 +341,8 @@ function withoutBody(error: unknown): unknown {
  * Creates a key named `name`. The resolved object is the only place the whole key ever is: it
  * is not cached, logged or put in an error, so keep it in the component that shows it once,
  * and call this directly rather than through useMutation, whose cache would keep the answer.
- * A 403 with a detail when the account has no access or is an administrator's, a 422 for a name
- * the server refuses.
+ * A 403 with a detail when the account has no access or is an administrator's, a 409 when it
+ * already holds as many live keys as it may, a 422 for a name the server refuses.
  */
 export async function createMyKey(name: string, client: ApiClient = api): Promise<CreatedApiKey> {
   let data: unknown;
