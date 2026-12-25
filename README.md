@@ -176,10 +176,12 @@ Notifications on Android use two channels, "Node status" (id `node-status`) and 
 
 Location is read in the foreground unless background alerts are turned on.
 The app asks for it when live alerts are turned on, when "Use my current location" is tapped and when the sky view or the passes list opens. The map never asks for it.
+Before the phone's question for live alerts, a dialog says what the location is used for, also while the app is closed. It shows only when the phone is about to ask.
 
 ### Background location
 
 Background location is opt-in, through a switch on the alerts screen, and only serves anomaly alerts.
+On Android the switch first opens a dialog that says what the location is used for and what to choose in the settings. On iPhone it asks at once.
 The `expo-location` plugin in `app.config.ts` sets `isIosBackgroundLocationEnabled` (adds the `location` background mode) and `isAndroidBackgroundLocationEnabled` (adds `ACCESS_BACKGROUND_LOCATION`).
 `isAndroidForegroundServiceEnabled` stays `false`, so Android runs no location foreground service and shows no permanent notification.
 Changing these flags needs a native rebuild (`npm run native:clean`, then build again).
@@ -188,7 +190,7 @@ Changing these flags needs a native rebuild (`npm run native:clean`, then build 
 
 The sky view asks for the camera only when it opens, to show the sky behind the labels.
 No photo or video is taken, stored or sent.
-Location and the motion sensors are read in the foreground only, while the view is open. Location places aircraft, the alerted object, satellites, the Moon, the planets and the stars, and is never stored. It is sent in request bodies only, and only for aircraft, weather balloons (while the server has them switched on) and the alerted object: satellites, rocket launches, the Moon, the planets and the stars need no place in the request.
+Location and the motion sensors are read in the foreground only, while the view is open. Location places aircraft, the alerted object, satellites, the Moon, the planets and the stars, and is never stored. It is sent in request bodies only, and only for aircraft and weather balloons (while the server has them switched on). The request for the alerted object carries only the alert's id. Satellites, rocket launches, the Moon, the planets and the stars need no place in the request.
 
 The passes list reads the location the same way, only while it is open, and works out the passes on the phone. The satellite data is fetched with a request that carries no place. The live map uses the location only if it is already allowed (it never asks), to mark which satellites are visible now, to ask the server for the weather balloons near it (the place goes in the request body only, never a URL) and to find the launch pads within 1000 km. It reads it only while it has satellites to draw or the server has balloons or launches switched on. It is never stored.
 

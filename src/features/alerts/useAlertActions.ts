@@ -12,7 +12,14 @@ import { useOptimisticSave } from '@/features/notifications';
 
 import { getDraftPlace, setDraftPlace, useDraftPlace, type DraftPlace } from './draftPlace';
 import { currentPlace, useLocationPermission } from './location';
-import { alertsViewOf, turnOnChange, type LocationPermission, type ReadyAlertsView } from './model';
+import {
+  alertsViewOf,
+  LOCATION_DISCLOSURE,
+  turnOnChange,
+  type LocationPermission,
+  type ReadyAlertsView,
+} from './model';
+import { useAskFirst } from './useAskFirst';
 
 /** Where a failed write is told: under the switch, in the Where from card, or at the distance. */
 export type Area = 'switch' | 'where' | 'range';
@@ -40,15 +47,17 @@ const withFields = (fields: Partial<AlertSettings>) => (current: AlertSettings) 
 });
 
 /**
- * What the alert controls do. Every write runs one at a time: while a permission prompt, a
- * location fix or a save is pending, `busy` is true and a second call is dropped. The cache ends
- * as the server's answer, or as it was when the save fails. Turning alerts on and going live
- * show only with the server's answer: the location watch starts from the same cache entry.
+ * What the alert controls do. Every write runs one at a time: while a permission prompt or the
+ * dialog before it, a location fix or a save is pending, `busy` is true and a second call is
+ * dropped. The cache ends as the server's answer, or as it was when the save fails. Turning alerts
+ * on and going live show only with the server's answer: the location watch starts from the same
+ * cache entry.
  */
 export function useAlertActions(email: string, settings: AlertSettings) {
   const { queryKey } = alertSettingsQuery(email);
   const queryClient = useQueryClient();
   const { permission, request } = useLocationPermission();
+  const askFirst = useAskFirst();
   const { save } = useOptimisticSave<AlertSettings>(queryKey);
   const pending = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -104,6 +113,13 @@ export function useAlertActions(email: string, settings: AlertSettings) {
 
   const permissionNow = async () => (askable(permission) ? request() : permission);
 
+  // Live alerts say what the location is for before the system asks for it. Gives the settings
+  // read after the dialog, as they may have changed under it, or null when there is nothing to do.
+  const disclosed = async () => {
+    const { title, text } = LOCATION_DISCLOSURE;
+    return !askable(permission) || (await askFirst(title, text)) ? latest(permission) : null;
+  };
+
   const toggle = (on: boolean) =>
     run('switch', async () => {
       setOfferPlace(false);
@@ -117,8 +133,10 @@ export function useAlertActions(email: string, settings: AlertSettings) {
         setRefusal('blocked');
         return;
       }
-      let change = turnOnChange(now);
-      if (now.asksPermission) {
+      const agreed = now.asksPermission ? await disclosed() : now;
+      if (!agreed) return;
+      let change = turnOnChange(agreed);
+      if (agreed.asksPermission) {
         const answer = await request();
         if (answer !== 'granted') {
           setRefusal(answer);
@@ -132,6 +150,7 @@ export function useAlertActions(email: string, settings: AlertSettings) {
 
   const pickLive = () =>
     run('where', async () => {
+      if (!(await disclosed())) return;
       setOfferPlace(false);
       const answer = await permissionNow();
       const now = latest(answer);
@@ -162,6 +181,9 @@ export function useAlertActions(email: string, settings: AlertSettings) {
 
   const allowLocation = () =>
     run('where', async () => {
+      const now = await disclosed();
+      // Alerts turned off or fixed meanwhile need no location.
+      if (!now?.enabled || !now.asksPermission) return;
       const answer = await request();
       if (answer !== 'granted') setRefusal(answer);
     });
