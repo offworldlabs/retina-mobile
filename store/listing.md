@@ -1,6 +1,6 @@
 # RETINA store listing texts
 
-Written against the app as of retina-mobile commit 2133439. Every feature named below was read in that commit's `src/`. Counts are `len()` of the exact text in each block (characters as the stores count them, newlines as one), and the keywords field is also given in UTF-8 bytes.
+Written against the app in the retina-mobile commit this file is in. Every feature named below was read in that commit's `src/`. Counts are `len()` of the exact text in each block (characters as the stores count them, newlines as one), and the keywords field is also given in UTF-8 bytes.
 
 ## App Store
 
@@ -38,26 +38,34 @@ Count: 26 characters. Limit: 30 characters.
 ### Promotional text
 
 ```text
-A community-powered passive radar network. Watch the aircraft it tracks on a map, and get an alert when one of your own nodes goes offline or comes back.
+A community-powered passive radar network. See the aircraft it tracks on a map, and get alerts about unusual objects near you and about your own nodes.
 ```
 
-Count: 153 characters. Limit: 170 characters.
+Count: 151 characters. Limit: 170 characters.
 
 ### Description
 
 ```text
-RETINA is a community-powered passive radar network. Each node is a small receiver, hosted by a member of the community, that listens for ordinary broadcast signals reflected off aircraft. The network combines what many nodes detect into aircraft tracks. This app shows those tracks and helps node owners look after their nodes.
+RETINA is a community-powered passive radar network. Each node is a small receiver, hosted by a member of the community, that listens for ordinary broadcast signals reflected off aircraft. The network combines what many nodes detect into aircraft tracks. This app shows those tracks, can alert you to unusual objects near you, and helps node owners look after their nodes.
 
 The map
-The map shows the aircraft the network is tracking, with markers for the nodes. Tap an aircraft to see its altitude, ground speed, track and source, and which nodes saw it. Tap a node marker to see the nodes at that site and whether they are online. Switch between a light, muted, dark or OpenStreetMap basemap. The map works without signing in.
+The map shows the aircraft the network is tracking, with markers for the nodes. Tap an aircraft to see its altitude, ground speed, track and source, and which nodes saw it. Tap a node marker to see the nodes at that site and whether they are online. Switch between a light, muted, dark or OpenStreetMap basemap. Once you are signed in, it can also show satellites, weather balloons and rocket launch sites. The map works without signing in.
 
 Aircraft search
 Search by callsign or hex code and filter by flight level, minimum speed, type or anomalies only. Tap a result to show it on the map. Search covers the aircraft in the map's view. Accounts with data API access can search the whole network and see an aircraft's recent track history.
 
+Sky view
+When you are signed in, open the sky view from the map and point your phone at the sky. It labels the aircraft in that direction, weather balloons and rocket launches. When the sky is dark enough, it also labels satellites, the Moon, planets and bright stars. The Passes list shows which satellites can be seen from your place in the next 48 hours. The sky view uses the camera and your location only while it is open. No photo or video is taken.
+
+Anomaly alerts
+Get a notification when an anomalous object is detected near you. These alerts need an account and are off until you turn them on. You choose where from: your phone's location, or a fixed place you set yourself.
+With your phone's location, RETINA sends it to our server while the app is open, to check for anomalous objects near you. If you also turn on "Alert me when the app is closed", RETINA collects location data to alert you to anomalous objects near you even when the app is closed or not in use. That switch is off by default, and you can turn it off at any time. The server keeps only your latest location for these alerts. It deletes it after 6 hours without an update, when you turn alerts off, when you sign out and when you delete your account.
+With a fixed place, alerts do not follow your phone. The place is kept until you change it, turn alerts off or delete your account.
+
 Your nodes
 Sign in to see your nodes, which of them are online, and your totals for detections and tracks. Each node page has a signal strength history chart, detection and bearing charts, a panel on what the node detects, its RF configuration and a history of recorded changes. To claim a new node, confirm the link we email to the address you entered in its setup. You can give a node a label that only you see, and choose whether its location shows on the public map.
 
-Alerts
+Node alerts
 Turn on push notifications to hear when one of your nodes goes offline or comes back online. You can mute each node separately.
 
 Account
@@ -66,7 +74,7 @@ Sign in with a link sent to your email. There is no password. A link works once 
 RETINA follows your phone's light or dark setting. Map data © OpenStreetMap contributors and © CARTO.
 ```
 
-Count: 2028 characters. Limit: 4000 characters.
+Count: 3536 characters. Limit: 4000 characters.
 
 ### Keywords
 
@@ -91,26 +99,34 @@ Count: 6 characters. Limit: 30 characters.
 ### Short description
 
 ```text
-Aircraft map from a community-powered passive radar network, with node alerts.
+Aircraft map from a passive radar network, with alerts about unusual objects.
 ```
 
-Count: 78 characters. Limit: 80 characters.
+Count: 77 characters. Limit: 80 characters.
 
 ### Full description
 
 ```text
-RETINA is a community-powered passive radar network. Each node is a small receiver, hosted by a member of the community, that listens for ordinary broadcast signals reflected off aircraft. The network combines what many nodes detect into aircraft tracks. This app shows those tracks and helps node owners look after their nodes.
+RETINA is a community-powered passive radar network. Each node is a small receiver, hosted by a member of the community, that listens for ordinary broadcast signals reflected off aircraft. The network combines what many nodes detect into aircraft tracks. This app shows those tracks, can alert you to unusual objects near you, and helps node owners look after their nodes.
 
 The map
-The map shows the aircraft the network is tracking, with markers for the nodes. Tap an aircraft to see its altitude, ground speed, track and source, and which nodes saw it. Tap a node marker to see the nodes at that site and whether they are online. Switch between a light, muted, dark or OpenStreetMap basemap. The map works without signing in.
+The map shows the aircraft the network is tracking, with markers for the nodes. Tap an aircraft to see its altitude, ground speed, track and source, and which nodes saw it. Tap a node marker to see the nodes at that site and whether they are online. Switch between a light, muted, dark or OpenStreetMap basemap. Once you are signed in, it can also show satellites, weather balloons and rocket launch sites. The map works without signing in.
 
 Aircraft search
 Search by callsign or hex code and filter by flight level, minimum speed, type or anomalies only. Tap a result to show it on the map. Search covers the aircraft in the map's view. Accounts with data API access can search the whole network and see an aircraft's recent track history.
 
+Sky view
+When you are signed in, open the sky view from the map and point your phone at the sky. It labels the aircraft in that direction, weather balloons and rocket launches. When the sky is dark enough, it also labels satellites, the Moon, planets and bright stars. The Passes list shows which satellites can be seen from your place in the next 48 hours. The sky view uses the camera and your location only while it is open. No photo or video is taken.
+
+Anomaly alerts
+Get a notification when an anomalous object is detected near you. These alerts need an account and are off until you turn them on. You choose where from: your phone's location, or a fixed place you set yourself.
+With your phone's location, RETINA sends it to our server while the app is open, to check for anomalous objects near you. If you also turn on "Alert me when the app is closed", RETINA collects location data to alert you to anomalous objects near you even when the app is closed or not in use. That switch is off by default, and you can turn it off at any time. The server keeps only your latest location for these alerts. It deletes it after 6 hours without an update, when you turn alerts off, when you sign out and when you delete your account.
+With a fixed place, alerts do not follow your phone. The place is kept until you change it, turn alerts off or delete your account.
+
 Your nodes
 Sign in to see your nodes, which of them are online, and your totals for detections and tracks. Each node page has a signal strength history chart, detection and bearing charts, a panel on what the node detects, its RF configuration and a history of recorded changes. To claim a new node, confirm the link we email to the address you entered in its setup. You can give a node a label that only you see, and choose whether its location shows on the public map.
 
-Alerts
+Node alerts
 Turn on push notifications to hear when one of your nodes goes offline or comes back online. You can mute each node separately.
 
 Account
@@ -119,7 +135,7 @@ Sign in with a link sent to your email. There is no password. A link works once 
 RETINA follows your phone's light or dark setting. Map data © OpenStreetMap contributors and © CARTO.
 ```
 
-Count: 2028 characters. Limit: 4000 characters.
+Count: 3536 characters. Limit: 4000 characters.
 
 ## Fields Jehan fills
 
