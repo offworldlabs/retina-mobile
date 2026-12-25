@@ -8,6 +8,8 @@ import type { ObserverStatus } from './useObserver';
 
 export type SkyNotesProps = {
   planesNote: string | null;
+  /** One note per body source that has one, such as satellites that failed to load. */
+  bodyNotes: readonly { source: string; text: string }[];
   objectNote: string | null;
   location: ObserverStatus;
   onRequestLocation: () => void;
@@ -26,6 +28,7 @@ function Action({ label, onPress }: { label: string; onPress: () => void }) {
 
 export function SkyNotes({
   planesNote,
+  bodyNotes,
   objectNote,
   location,
   onRequestLocation,
@@ -66,6 +69,9 @@ export function SkyNotes({
   }
 
   if (planesNote !== null) items.push(<Notice key="planes" text={planesNote} />);
+  for (const note of bodyNotes) {
+    items.push(<Notice key={`body-${note.source}`} text={note.text} />);
+  }
   if (objectNote !== null) items.push(<Notice key="object" text={objectNote} />);
   if (calibration) {
     items.push(

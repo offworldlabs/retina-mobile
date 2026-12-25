@@ -1,4 +1,5 @@
 /// <reference types="jest" />
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { act, createElement, useEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
@@ -8,6 +9,7 @@ import type { Observer } from '../types';
 import { useAlertTrack, type AlertTrackState } from '../useAlertTrack';
 import { useObserver } from '../useObserver';
 import { useSkyAircraft, type SkyAircraftState } from '../useSkyAircraft';
+import { useSkyBodies, type SkyBodies } from '../useSkyBodies';
 import { useSkyMarks, type SkyMarks } from '../useSkyMarks';
 
 jest.mock('expo-constants', () => ({
@@ -39,6 +41,7 @@ const stop = jest.fn();
 const view = {} as {
   sky: SkyAircraftState;
   marks: SkyMarks;
+  bodies: SkyBodies;
   track: AlertTrackState;
   where: ReturnType<typeof useObserver>;
 };
@@ -73,6 +76,11 @@ function Marks(props: { observer: Observer | null; active: boolean }) {
   useEffect(() => void (view.marks = state));
   return null;
 }
+function Bodies(props: { observer: Observer | null; active: boolean }) {
+  const state = useSkyBodies(props.observer, props.active);
+  useEffect(() => void (view.bodies = state));
+  return null;
+}
 function Track(props: { alertId: string | null; active: boolean }) {
   const state = useAlertTrack(props.alertId, props.active);
   useEffect(() => void (view.track = state));
@@ -95,11 +103,11 @@ function appState(state: AppStateStatus) {
   return act(async () => appListeners.forEach((listener) => listener(state)));
 }
 // The server: records each request and answers it, after `delayMs` when given.
-function serve(reply: () => Response, delayMs = 0) {
+function serve(reply: (request: Request) => Response, delayMs = 0) {
   jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     sent.push(input as Request);
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-    return reply();
+    return reply(input as Request);
   });
 }
 
@@ -400,4 +408,313 @@ test('stops watching the place when it is closed, even if the watch had not star
   await show(createElement(Where, { active: false }));
   await act(async () => late.resolve({ remove: lateStop }));
   expect(lateStop).toHaveBeenCalledTimes(1);
+});
+
+test('places the ISS where Skyfield puts it during a visible pass, from the element sets the server sends', async () => {
+  // Skyfield 1.55 sees it at azimuth 208.9785, elevation 23.5642 from this made-up point in the
+  // open South Atlantic, with the Sun at -8.3 deg.
+  jest.setSystemTime(new Date('2026-12-10T21:59:10Z'));
+  const iss = {
+    OBJECT_NAME: 'ISS (ZARYA)',
+    OBJECT_ID: '1998-067A',
+    EPOCH: '2026-12-10T20:56:53.891808',
+    MEAN_MOTION: 15.49825926,
+    ECCENTRICITY: 0.0007214,
+    INCLINATION: 51.6304,
+    RA_OF_ASC_NODE: 145.6523,
+    ARG_OF_PERICENTER: 116.1012,
+    MEAN_ANOMALY: 244.072,
+    EPHEMERIS_TYPE: 0,
+    CLASSIFICATION_TYPE: 'U',
+    NORAD_CAT_ID: 25544,
+    ELEMENT_SET_NO: 999,
+    REV_AT_EPOCH: 59914,
+    BSTAR: 0.00014332,
+    MEAN_MOTION_DOT: 7.686e-5,
+    MEAN_MOTION_DDOT: 0.0,
+  };
+  const fetchedAt = '2026-12-10T21:00:00Z';
+  serve(() =>
+    json({
+      available: true,
+      stale: false,
+      fetched_at: fetchedAt,
+      source: 'CelesTrak',
+      satellites: [iss],
+    }),
+  );
+  const observer = { lat: -37.5, lon: -30.0 };
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer, active: true }),
+    ),
+  );
+  await settle();
+  const satellites = view.bodies.marks.filter((mark) => mark.category === 'satellite');
+  expect(satellites.map((mark) => mark.id)).toEqual(['sat-25544']);
+  expect(Math.abs(satellites[0].azimuth - 208.9785)).toBeLessThanOrEqual(0.1);
+  expect(Math.abs(satellites[0].elevation - 23.5642)).toBeLessThanOrEqual(0.1);
+});
+
+test('places the Moon where JPL DE421 puts it on a dark night, alongside the satellites', async () => {
+  // DE421 sees it at altitude 26.44, azimuth 265.75 from this made-up place, the Sun far below.
+  jest.setSystemTime(new Date('2026-12-20T00:00:00Z'));
+  serve(() =>
+    json({ available: true, stale: false, fetched_at: null, source: 'CelesTrak', satellites: [] }),
+  );
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: 46.5, lon: 7.25 }, active: true }),
+    ),
+  );
+  await settle();
+  const [moon] = view.bodies.marks.filter((mark) => mark.id === 'moon');
+  expect(moon).toMatchObject({ kind: 'body', category: 'moon', name: 'Moon' });
+  expect(Math.abs(moon.elevation - 26.44)).toBeLessThanOrEqual(0.1);
+  expect(Math.abs(moon.azimuth - 265.75)).toBeLessThanOrEqual(0.1);
+});
+
+const ATTRIBUTION = 'Radiosonde data from SondeHub, CC BY-SA 2.0';
+const SOURCE = 'Launch Library 2 (The Space Devs)';
+// A made-up launch from a made-up pad 130 km from the made-up place the tests below look up from.
+const LAUNCH = {
+  id: 'b3c1d2e4-0000-4000-8000-000000000001',
+  name: 'Test Rocket | Demo 1',
+  net: '2026-12-21T14:32:00Z',
+  net_precision: 'Minute',
+  window_start: '2026-12-21T14:32:00Z',
+  window_end: '2026-12-21T16:32:00Z',
+  status: 'Go',
+  pad_name: 'Demo Pad',
+  pad_lat: -36.4,
+  pad_lon: -29.5,
+  location_name: 'Made-up Range',
+  rocket: 'Test Rocket',
+  mission_orbit: 'Low Earth Orbit',
+};
+// The server with every sky source on, no satellites, and the given answers for the balloons and
+// the launches.
+const serveFeeds = (balloons: Response, launches: Response) =>
+  serve((request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/auth/me/sky/sources') {
+      return json({ satellites: true, balloons: true, launches: true });
+    }
+    if (path === '/api/auth/me/sky/balloons') return balloons;
+    if (path === '/api/auth/me/sky/launches') return launches;
+    return json({
+      available: true,
+      stale: false,
+      fetched_at: null,
+      source: 'CelesTrak',
+      satellites: [],
+    });
+  });
+
+test('places a weather balloon and a rocket launch from the server among the sky objects', async () => {
+  // Made-up place in the open South Atlantic; the balloon is 33 deg up, the pad 130 km away.
+  jest.setSystemTime(new Date('2026-12-21T14:19:30Z'));
+  const balloon = {
+    serial: 'T1234567',
+    type: 'RS41',
+    lat: -37.31,
+    lon: -29.76,
+    alt_m: 20000,
+    vel_v_ms: 5.0,
+    vel_h_ms: 8.0,
+    heading_deg: 90,
+    time: '2026-12-21T14:19:00Z',
+  };
+  const available = { available: true, stale: false, fetched_at: '2026-12-21T14:19:10Z' };
+  serveFeeds(
+    json({ ...available, attribution: ATTRIBUTION, balloons: [balloon] }),
+    json({ ...available, source: SOURCE, launches: [LAUNCH] }),
+  );
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  // The balloons and the launches are asked only after the sources answer has come back.
+  await settle();
+  await pass(1);
+  await settle();
+  const caption = (id: string) => view.bodies.marks.find((mark) => mark.id === id)?.caption;
+  expect(caption('balloon-T1234567')).toBe('Weather balloon, 20.0 km, rising');
+  expect(caption('launch-b3c1d2e4-0000-4000-8000-000000000001')).toBe('Launch in 13 min');
+});
+
+test('asks again a minute after a stale launches answer, and stops counting down to a launch put on hold since', async () => {
+  jest.setSystemTime(new Date('2026-12-21T14:19:30Z'));
+  const launchAsks = () => sent.filter((request) => request.url.endsWith('/sky/launches')).length;
+  // The first ask after a quiet morning gets the copy fetched at 06:00, marked stale, while the
+  // server refreshes it; every later ask gets the refreshed copy, in which the launch is on hold.
+  const stale = { stale: true, fetched_at: '2026-12-21T06:00:00Z', launches: [LAUNCH] };
+  const onHold = { ...LAUNCH, status: 'Hold' };
+  const held = { stale: false, fetched_at: '2026-12-21T14:19:32Z', launches: [onHold] };
+  const none = { available: false, stale: false, fetched_at: null, source: 'CelesTrak' };
+  serve((request) => {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/auth/me/sky/sources') {
+      return json({ satellites: false, balloons: false, launches: true });
+    }
+    if (path !== '/api/auth/me/sky/launches') return json({ ...none, satellites: [] });
+    return json({ available: true, source: SOURCE, ...(launchAsks() === 1 ? stale : held) });
+  });
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  await pass(1);
+  await settle();
+  const caption = () => view.bodies.marks.find((mark) => mark.category === 'launch')?.caption;
+  expect(caption()).toBe('Launch in 13 min');
+  await pass(2 * 60_000);
+  await settle();
+  expect(launchAsks()).toBe(2);
+  expect(caption()).toBeUndefined();
+});
+
+const asksFor = (source: string) =>
+  sent.filter((request) => request.url.endsWith(`/sky/${source}`)).length;
+
+test('asks again a minute after the server had no satellites or launches to give, and no sooner', async () => {
+  const none = { available: false, stale: false, fetched_at: null };
+  serve(({ url }) => {
+    if (url.endsWith('/sky/launches')) return json({ ...none, source: SOURCE, launches: [] });
+    if (url.endsWith('/sky/satellites')) {
+      return json({ ...none, source: 'CelesTrak', satellites: [] });
+    }
+    return json({ satellites: true, balloons: false, launches: true });
+  });
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  await pass(1);
+  await settle();
+  await pass(59_000);
+  expect([asksFor('satellites'), asksFor('launches')]).toEqual([1, 1]);
+  await pass(1_000);
+  expect([asksFor('satellites'), asksFor('launches')]).toEqual([2, 2]);
+});
+
+test('asks again a minute after satellites and launches could not be loaded', async () => {
+  serve(({ url }) =>
+    url.endsWith('/sky/sources')
+      ? json({ satellites: true, balloons: false, launches: true })
+      : json({ detail: 'Bad gateway' }, 502),
+  );
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  await pass(1);
+  await settle();
+  expect(view.bodies.notes.map((note) => note.text)).toEqual([
+    'Could not load satellites.',
+    'Could not load rocket launches.',
+  ]);
+  await pass(59_000);
+  expect([asksFor('satellites'), asksFor('launches')]).toEqual([1, 1]);
+  await pass(1_000);
+  expect([asksFor('satellites'), asksFor('launches')]).toEqual([2, 2]);
+});
+
+test('keeps the notes while it asks again which sources are on, after it could not learn that', async () => {
+  const none = { available: false, stale: false, fetched_at: null, source: 'CelesTrak' };
+  const reply = ({ url }: Request) =>
+    url.endsWith('/sky/sources') ? json({}, 502) : json({ ...none, satellites: [] });
+  serve(reply);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const bodies = createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true });
+  await show(createElement(QueryClientProvider, { client }, bodies));
+  await settle();
+  const notes = [
+    'Satellites are not available right now.',
+    'Could not load weather balloons.',
+    'Could not load rocket launches.',
+  ];
+  expect(view.bodies.notes.map((note) => note.text)).toEqual(notes);
+  // The next ask is still out when the notes are read again.
+  serve(reply, 5_000);
+  await pass(61_000);
+  expect(asksFor('sources')).toBe(2);
+  expect(view.bodies.notes.map((note) => note.text)).toEqual(notes);
+});
+
+test('says when weather balloons and rocket launches are not available, without breaking the view', async () => {
+  const down = { available: false, stale: false, fetched_at: null };
+  serveFeeds(
+    json({ ...down, attribution: ATTRIBUTION, balloons: [] }),
+    json({ detail: 'Upstream failed' }, 500),
+  );
+  // A made-up place in the open South Atlantic.
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  // The client retries the failed launches request 3 times, 1, 2 and 4 s apart.
+  await settle();
+  await pass(7_500);
+  await settle();
+  expect(view.bodies.notes).toContainEqual({
+    source: 'balloons',
+    text: 'Weather balloons are not available right now.',
+  });
+  expect(view.bodies.notes).toContainEqual({
+    source: 'launches',
+    text: 'Could not load rocket launches.',
+  });
+  const [ask] = sent.filter((request) => request.url.includes('/sky/balloons'));
+  expect(ask.method).toBe('POST');
+  expect(ask.url).not.toContain('?');
+  expect(await ask.json()).toEqual({ lat: -37.5, lon: -30.0 });
+});
+
+test('shows no note and no mark for the sky sources the server has switched off', async () => {
+  // What the server answers with every sky source switched off.
+  const none = { available: false, stale: false, fetched_at: null, source: 'CelesTrak' };
+  serve((request) =>
+    new URL(request.url).pathname === '/api/auth/me/sky/sources'
+      ? json({ satellites: false, balloons: false, launches: false })
+      : json({ ...none, satellites: [] }),
+  );
+  await show(
+    createElement(
+      QueryClientProvider,
+      { client: new QueryClient() },
+      createElement(Bodies, { observer: { lat: -37.5, lon: -30.0 }, active: true }),
+    ),
+  );
+  await settle();
+  expect(view.bodies.notes).toEqual([]);
+  const switchedOff = ['satellite', 'balloon', 'launch'];
+  expect(view.bodies.marks.filter((mark) => switchedOff.includes(mark.category))).toEqual([]);
+  // Nor are the satellites asked for every minute, as they are while a copy is on its way.
+  await pass(29 * 60_000);
+  expect(asksFor('satellites')).toBe(1);
+  await pass(60_000);
+  expect(asksFor('satellites')).toBe(2);
 });

@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Share, View } from 'react-native';
 
-import { createMyKey, myKeysQuery } from '@/api';
+import { createMyKey, HttpError, myKeysQuery } from '@/api';
 import { Button, ThemedText } from '@/components';
 import { errorTextOf, KEY_NAME_MAX, keyNameError } from '@/features/account/model';
 import { useTheme } from '@/theme';
@@ -41,6 +41,10 @@ export function CreateKeyPanel({ email, onClose }: { email: string; onClose: () 
       void queryClient.invalidateQueries({ queryKey: myKeysQuery(email).queryKey });
     } catch (e) {
       setError(errorTextOf(e));
+      // A 409 is the key limit, so the list is read again to show the keys that fill it.
+      if (e instanceof HttpError && e.status === 409) {
+        void queryClient.invalidateQueries({ queryKey: myKeysQuery(email).queryKey });
+      }
     }
     setBusy(false);
   };

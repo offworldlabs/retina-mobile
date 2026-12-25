@@ -1543,6 +1543,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/nodes/{node_id}/reregistration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My Node Reregistration
+         * @description Whether the caller's node waits to register again, and the approval that
+         *     would let it (services/reregistration.py, status).
+         */
+        get: operations["my_node_reregistration_api_auth_me_nodes__node_id__reregistration_get"];
+        put?: never;
+        /**
+         * Allow My Node Reregistration
+         * @description Let the caller's node register again, once, until the approval expires,
+         *     and answer with its status. An approval the node already has is replaced
+         *     by this one, and the node's registration attempts start over. 409, and
+         *     nothing changed, when the key of the held attempt is no longer the
+         *     `held_key` sent.
+         */
+        post: operations["allow_my_node_reregistration_api_auth_me_nodes__node_id__reregistration_post"];
+        /**
+         * Cancel My Node Reregistration
+         * @description Withdraw the approval for the caller's node to register again, whoever
+         *     gave it, and answer with its status. With none to withdraw, nothing
+         *     changes.
+         */
+        delete: operations["cancel_my_node_reregistration_api_auth_me_nodes__node_id__reregistration_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/auth/me/aircraft": {
         parameters: {
             query?: never;
@@ -1978,6 +2013,102 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/me/sky/satellites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sky Satellite Elements
+         * @description The element sets of the brightest satellites, from the copy of CelesTrak's list the server keeps.
+         *
+         *     The order is the caller's session first (401 before anything else), then the
+         *     flag, then the per-account rate. Off, the answer is the unavailable one and
+         *     costs the caller no rate, no database read and no upstream request.
+         */
+        get: operations["sky_satellite_elements_api_auth_me_sky_satellites_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me/sky/balloons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sky Balloons Near
+         * @description The live weather balloons near the place in the body, nearest first.
+         *
+         *     The order is the caller's session first (401 before anything else), then the
+         *     flag, then the per-account rate, then the body. Off, the answer is the
+         *     unavailable one and costs the caller no rate and no body read. The place is
+         *     only used for the distance: nothing here stores, logs or sends it.
+         */
+        post: operations["sky_balloons_near_api_auth_me_sky_balloons_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me/sky/launches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sky Upcoming Launches
+         * @description The upcoming rocket launches from an hour ago to a week ahead, from the copy of Launch Library 2's schedule the server keeps.
+         *
+         *     The order is the caller's session first (401 before anything else), then the
+         *     flag, then the per-account rate. Off, the answer is the unavailable one and
+         *     costs the caller no rate, no database read and no upstream request.
+         */
+        get: operations["sky_upcoming_launches_api_auth_me_sky_launches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/me/sky/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sky Sources
+         * @description Which sky sources this server has switched on.
+         *
+         *     The app asks only the sources that are on, and never sends a place to one
+         *     that is off. It costs no rate and touches no database or upstream.
+         */
+        get: operations["sky_sources_api_auth_me_sky_sources_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/users": {
         parameters: {
             query?: never;
@@ -2240,6 +2371,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/fleet-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Fleet Data
+         * @description What operators have written down about each node, keyed by node_id, with the types a node may be.
+         */
+        get: operations["admin_fleet_data_api_admin_fleet_data_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fleet-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Fleet History
+         * @description The fleet day by day: each node's state and figures, and the releases that went out, oldest first.
+         */
+        get: operations["admin_fleet_history_api_admin_fleet_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fleet-history/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Record Fleet History
+         * @description Bring today's record up to date: the fleet as it stands now, under today's UTC date.
+         *
+         *     The hourly task does the same on its own; this is the page's Refresh, for not waiting out the hour.
+         */
+        post: operations["admin_record_fleet_history_api_admin_fleet_history_record_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fleet-history/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Import Fleet History
+         * @description Lay a history kept elsewhere under the one on file: days the server has no record of are added, and what it
+         *     recorded itself is kept. For bringing in the days from before the server kept its own. The body is a history as
+         *     GET /fleet-history gives one.
+         */
+        post: operations["admin_import_fleet_history_api_admin_fleet_history_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fleet-issues/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Import Fleet Issues
+         * @description Bring in issues kept elsewhere, with their rules, levels and categories: an issue already on file is left as
+         *     it is, and the rest are added. The body is what GET /fleet-issues gives.
+         */
+        post: operations["admin_import_fleet_issues_api_admin_fleet_issues_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fleet-issues/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Sync Fleet Check
+         * @description Bring the issues in line with one run of the fleet check, which finds what the server cannot (Mender,
+         *     Cloudflare): its new issues are opened, the ones it still has are kept going, and the ones it no longer has are
+         *     closed. The kinds the server judges itself, on the nodes it hears from, are left to the daily check. The body is
+         *     the run: its date and every issue it has open.
+         */
+        post: operations["admin_sync_fleet_check_api_admin_fleet_issues_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fleet-issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Fleet Issues
+         * @description What went wrong on each node and the follow-up to it, as the fleet check recorded it.
+         */
+        get: operations["admin_fleet_issues_api_admin_fleet_issues_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fleet-issues/{issue_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Admin Update Fleet Issue
+         * @description Set the follow-up, severity, status or known mark on one issue. Touches the fleet issues file and nothing else.
+         */
+        put: operations["admin_update_fleet_issue_api_admin_fleet_issues__issue_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/fleet-data/{node_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Admin Update Fleet Data
+         * @description Set the fields sent on one node's entry. Touches the fleet data file and nothing else.
+         */
+        put: operations["admin_update_fleet_data_api_admin_fleet_data__node_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/nodes/{node_id}/claim": {
         parameters: {
             query?: never;
@@ -2306,6 +2625,40 @@ export interface paths {
         put: operations["admin_set_node_owner_api_admin_nodes__node_id__owner_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/nodes/{node_id}/reregistration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Node Reregistration
+         * @description Whether a node waits to register again, and the approval that would let
+         *     it, as its owner sees them (services/reregistration.py, status).
+         */
+        get: operations["admin_node_reregistration_api_admin_nodes__node_id__reregistration_get"];
+        put?: never;
+        /**
+         * Admin Allow Node Reregistration
+         * @description Let a registered node register again, once, until the approval expires,
+         *     whoever owns it, and answer with its status. An approval the node already
+         *     has, its owner's included, is replaced by this one, and its registration
+         *     attempts start over. 409, and nothing changed, when the key of the held
+         *     attempt is no longer the `held_key` sent.
+         */
+        post: operations["admin_allow_node_reregistration_api_admin_nodes__node_id__reregistration_post"];
+        /**
+         * Admin Cancel Node Reregistration
+         * @description Withdraw a node's approval to register again, whoever gave it, and
+         *     answer with its status. With none to withdraw, nothing changes.
+         */
+        delete: operations["admin_cancel_node_reregistration_api_admin_nodes__node_id__reregistration_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3105,25 +3458,84 @@ export interface paths {
          *     Mender directly, while the request is open, so a node registering in the gap between
          *     enrolling and being accepted is refused and must retry.
          *
+         *     ## Signing the registration
+         *
+         *     A node signs every registration it sends with its device key, the private key whose public
+         *     half it enrolled with. The signature is over four lines of ASCII, joined by single line feeds
+         *     with none after the last:
+         *
+         *     1. `retina-node-registration-v1`
+         *     2. the `node_id`, as in the body
+         *     3. the `Retina-Node-Timestamp` header, exactly as sent
+         *     4. the SHA-256 of the body, as 64 lowercase hex digits
+         *
+         *     The hash is over the exact bytes sent, so serialise the body once, then hash and send those
+         *     bytes. For the node `ret0a1b2c3d` at Unix time 1790000000, with a body cut down for this
+         *     example to the 25 bytes `{"node_id":"ret0a1b2c3d"}`, the text to sign is
+         *
+         *     ```
+         *     retina-node-registration-v1
+         *     ret0a1b2c3d
+         *     1790000000
+         *     aaae71823b9e8b4306e7a3a0c5a9386838064e0a439dce3832eb69d490761add
+         *     ```
+         *
+         *     and the request carries both headers, the signature being a placeholder here:
+         *
+         *     ```
+         *     Retina-Node-Timestamp: 1790000000
+         *     Retina-Node-Signature: v1=c2hvcnRlbmVkIGZvciB0aGUgZXhhbXBsZQ==
+         *     ```
+         *
+         *     The timestamp is Unix time in whole seconds, 1 to 12 digits. The signature header is `v1=`
+         *     followed by the signature in standard base64 with padding. The key's type says how to sign:
+         *
+         *     | Key | Signature |
+         *     |---|---|
+         *     | Ed25519 | Ed25519 over the text itself, not prehashed |
+         *     | ECDSA P-256 | ECDSA with SHA-256, DER-encoded |
+         *     | RSA, 2048 to 4096 bits | PKCS#1 v1.5 with SHA-256 |
+         *
+         *     The type is not named on the wire: the server takes it from the key it holds for the node.
+         *     A key of any other type or size is not usable.
+         *
+         *     Send both headers or neither. When either is there, anything other than one well-formed value
+         *     of each with a signature that verifies is refused, with the same `403` as every failure below.
+         *
+         *     The timestamp has to be within 10 minutes of the server's clock, by default. Use the server's
+         *     time rather than the board's, which may not be set yet: the `Date` header of its last answer
+         *     plus the time since. Before any answer there is only the board's clock. If that is wrong the
+         *     first attempt is refused, and the `Date` on the refusal gets the next one in. Sign each
+         *     attempt anew.
+         *
+         *     A node without a usable key registers without the headers. A server may be set to require
+         *     them, and once a node has registered with a signature it always needs one.
+         *
          *     ## Failure handling
          *
          *     Registration failures are deliberately opaque: unknown device, device not yet accepted by
-         *     Mender, node already registered and holding a valid token, and an identity in cooldown all
-         *     answer the same `403`, at the same latency, with the same `Retry-After`. Rate limiting
-         *     answers it too. Each response carries `x-retry`, which is the field to act on.
+         *     Mender, a signature that does not verify or is missing where one is needed, a registered node
+         *     not yet allowed to register again, and an identity in cooldown all answer the same `403`, at
+         *     the same latency, with the same `Retry-After`. Rate limiting answers it too. Each response
+         *     carries `x-retry`, which is the field to act on.
          *
          *     Registration is limited per `node_id` at 5 an hour and 20 a day. An ordinary node uses a
-         *     handful of attempts in its lifetime, so this only bites a retry loop with no backoff, and
-         *     the backoff is worth making real and jittered: a CGNAT pool rebooting together is a case
-         *     the server is sized for, but a hot loop is not.
+         *     handful of attempts in its lifetime. One waiting to be allowed to register again can use
+         *     them all, and gets them back when it is allowed. The backoff is worth making real and
+         *     jittered: a CGNAT pool rebooting together is a case the server is sized for, but a hot
+         *     loop is not.
          *
          *     ## Recovering a node that has lost its token
          *
-         *     A reflashed board comes back with the same `node_id`, a new Mender keypair and no token. On
-         *     the wire that is indistinguishable from somebody enrolling a keypair of their own under that
-         *     identity, so registering again revokes the previous token and is alerted on. There is
-         *     nothing to build for it, but it is worth knowing when a reflashed board sits in a retry loop
-         *     and the logs say nothing useful: the reason is on the server side.
+         *     A reflashed board comes back with the same `node_id`, a new Mender keypair and no token. A
+         *     `node_id` that is already registered registers again only once its owner has allowed it on
+         *     the node's page in the dashboard, or an administrator has, or, for a node with no verified
+         *     owner, once nothing has been heard from it for a while. Until then it gets the same `403`,
+         *     and its verified owner, if it has one, is told by mail that it tried, at most once every
+         *     6 hours. An approval given after a signed attempt admits only the key that signed it, and a
+         *     signature does not replace the approval. Registering again revokes the previous token.
+         *     There is nothing to build for it, but it is worth knowing when a reflashed board sits in a
+         *     retry loop and the logs say nothing useful: it is waiting for that approval.
          */
         post: operations["registerNode"];
         delete?: never;
@@ -3576,6 +3988,16 @@ export interface components {
             publication: components["schemas"]["PublicationChoice"];
         };
         /**
+         * AllowReregistration
+         * @description The optional body of an approval, the owner's or an administrator's.
+         *     Without one, or with `held_key` left out, whatever attempt is held now is
+         *     the one allowed.
+         */
+        AllowReregistration: {
+            /** Held Key */
+            held_key?: string | null;
+        };
+        /**
          * AnomalyAlertChange
          * @description What the account changes about its alerts. A key left out is left alone,
          *     and so is null for `enabled` and `mode`; null clears the other two.
@@ -3955,6 +4377,30 @@ export interface components {
              */
             clipped: boolean;
         };
+        /**
+         * Balloon
+         * @description One live sonde's latest frame; `time` is the frame's GPS time, ISO 8601 UTC with a Z.
+         */
+        Balloon: {
+            /** Serial */
+            serial: string;
+            /** Type */
+            type: string | null;
+            /** Lat */
+            lat: number;
+            /** Lon */
+            lon: number;
+            /** Alt M */
+            alt_m: number;
+            /** Vel V Ms */
+            vel_v_ms: number | null;
+            /** Vel H Ms */
+            vel_h_ms: number | null;
+            /** Heading Deg */
+            heading_deg: number | null;
+            /** Time */
+            time: string;
+        };
         /** BulkDetectionRequest */
         BulkDetectionRequest: {
             /** Nodes */
@@ -4152,6 +4598,50 @@ export interface components {
             /** Lon */
             lon: number;
         };
+        /**
+         * FleetDataUpdate
+         * @description The fields to set on a node. One left out is left as it is; an empty
+         *     one is cleared.
+         */
+        FleetDataUpdate: {
+            /** System Name */
+            system_name?: string | null;
+            /** Owner */
+            owner?: string | null;
+            /** Contact */
+            contact?: string | null;
+            /** Type */
+            type?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Connection */
+            connection?: string | null;
+            /** Ram Gb */
+            ram_gb?: string | null;
+            /** Est Power W */
+            est_power_w?: string | null;
+            /** Country */
+            country?: string | null;
+            /** State */
+            state?: string | null;
+            /** City */
+            city?: string | null;
+        };
+        /**
+         * FleetIssueUpdate
+         * @description What to set on an issue. One left out is left as it is; an empty
+         *     follow-up is cleared.
+         */
+        FleetIssueUpdate: {
+            /** Follow Up */
+            follow_up?: string | null;
+            /** Severity */
+            severity?: string | null;
+            /** Status */
+            status?: string | null;
+            /** Known */
+            known?: boolean | null;
+        };
         /** GrantRequest */
         GrantRequest: {
             /** Ends At */
@@ -4261,6 +4751,49 @@ export interface components {
             reason: string;
             /** Message */
             message: string;
+        };
+        /**
+         * Launch
+         * @description One upcoming launch as the app is given it.
+         *
+         *     Times are ISO 8601 UTC to the second with a Z. `status` is Launch Library 2's
+         *     abbreviation ("Go", "TBC", "TBD", "Success"). `rocket` is the launcher's full
+         *     name, `mission_orbit` the target orbit's name; either is null when the
+         *     answer has none, and so is `location_name`.
+         *
+         *     `net_precision` is Launch Library 2's name for how exact `net` is, as given:
+         *     "Second", "Minute", "Hour", "Day", "Month", "Quarter 1" to "Quarter 4",
+         *     "Year" and others. Only "Second" and "Minute" make `net` the launch time;
+         *     with any other name `net` is a placeholder inside that span, and null means
+         *     the answer gave no precision, so `net` is not known to be exact either.
+         */
+        Launch: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Net */
+            net: string;
+            /** Net Precision */
+            net_precision: string | null;
+            /** Window Start */
+            window_start: string;
+            /** Window End */
+            window_end: string;
+            /** Status */
+            status: string;
+            /** Pad Name */
+            pad_name: string;
+            /** Pad Lat */
+            pad_lat: number;
+            /** Pad Lon */
+            pad_lon: number;
+            /** Location Name */
+            location_name: string | null;
+            /** Rocket */
+            rocket: string | null;
+            /** Mission Orbit */
+            mission_orbit: string | null;
         };
         /** LiveAircraft */
         LiveAircraft: {
@@ -4652,6 +5185,46 @@ export interface components {
             server_time: string;
         };
         /**
+         * SatelliteElements
+         * @description One OMM element set, keyed and typed as CelesTrak's FORMAT=json writes it.
+         */
+        SatelliteElements: {
+            /** Object Name */
+            OBJECT_NAME: string;
+            /** Object Id */
+            OBJECT_ID: string;
+            /** Epoch */
+            EPOCH: string;
+            /** Mean Motion */
+            MEAN_MOTION: number;
+            /** Eccentricity */
+            ECCENTRICITY: number;
+            /** Inclination */
+            INCLINATION: number;
+            /** Ra Of Asc Node */
+            RA_OF_ASC_NODE: number;
+            /** Arg Of Pericenter */
+            ARG_OF_PERICENTER: number;
+            /** Mean Anomaly */
+            MEAN_ANOMALY: number;
+            /** Ephemeris Type */
+            EPHEMERIS_TYPE: number;
+            /** Classification Type */
+            CLASSIFICATION_TYPE: string;
+            /** Norad Cat Id */
+            NORAD_CAT_ID: number;
+            /** Element Set No */
+            ELEMENT_SET_NO: number;
+            /** Rev At Epoch */
+            REV_AT_EPOCH: number;
+            /** Bstar */
+            BSTAR: number;
+            /** Mean Motion Dot */
+            MEAN_MOTION_DOT: number;
+            /** Mean Motion Ddot */
+            MEAN_MOTION_DDOT: number;
+        };
+        /**
          * SignedIn
          * @description What redeeming a sign-in link answers.
          */
@@ -4665,6 +5238,50 @@ export interface components {
              * @description Only for client `app`: the token of its session, to send as `Authorization: Bearer`. The console gets the auth_token cookie instead.
              */
             session_token?: string;
+        };
+        /**
+         * SkyBalloonsAnswer
+         * @description What POST /api/auth/me/sky/balloons answers.
+         *
+         *     `fetched_at` is when the last batch arrived, ISO 8601 UTC with a Z, or null
+         *     when none has in the last SKY_BALLOONS_LIVE_S, after the connection closed
+         *     for being idle, or after a reset. `balloons` are nearest first.
+         */
+        SkyBalloonsAnswer: {
+            /** Available */
+            available: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Fetched At */
+            fetched_at: string | null;
+            /** Attribution */
+            attribution: string;
+            /** Balloons */
+            balloons: components["schemas"]["Balloon"][];
+        };
+        /**
+         * SkyLaunchesAnswer
+         * @description What GET /api/auth/me/sky/launches answers.
+         *
+         *     `fetched_at` is when the stored copy arrived, ISO 8601 UTC to the second with
+         *     a Z, and null whenever `available` is false. `launches` are sorted by NET,
+         *     then id.
+         */
+        SkyLaunchesAnswer: {
+            /** Available */
+            available: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Fetched At */
+            fetched_at: string | null;
+            /**
+             * Source
+             * @default Launch Library 2 (The Space Devs)
+             * @constant
+             */
+            source: "Launch Library 2 (The Space Devs)";
+            /** Launches */
+            launches: components["schemas"]["Launch"][];
         };
         /**
          * SkyPosition
@@ -4681,6 +5298,38 @@ export interface components {
             range_m: number;
             /** Visible */
             visible: boolean;
+        };
+        /**
+         * SkySatellitesAnswer
+         * @description What GET /api/auth/me/sky/satellites answers.
+         *
+         *     `fetched_at` is when the stored copy arrived, ISO 8601 UTC to the second with
+         *     a Z, and null whenever `available` is false.
+         */
+        SkySatellitesAnswer: {
+            /** Available */
+            available: boolean;
+            /** Stale */
+            stale: boolean;
+            /** Fetched At */
+            fetched_at: string | null;
+            /**
+             * Source
+             * @default CelesTrak
+             * @constant
+             */
+            source: "CelesTrak";
+            /** Satellites */
+            satellites: components["schemas"]["SatelliteElements"][];
+        };
+        /** SkySources */
+        SkySources: {
+            /** Satellites */
+            satellites: boolean;
+            /** Balloons */
+            balloons: boolean;
+            /** Launches */
+            launches: boolean;
         };
         /**
          * Track
@@ -6716,6 +7365,103 @@ export interface operations {
             };
         };
     };
+    my_node_reregistration_api_auth_me_nodes__node_id__reregistration_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    allow_my_node_reregistration_api_auth_me_nodes__node_id__reregistration_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AllowReregistration"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_my_node_reregistration_api_auth_me_nodes__node_id__reregistration_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     my_aircraft_api_auth_me_aircraft_get: {
         parameters: {
             query?: never;
@@ -7410,6 +8156,86 @@ export interface operations {
             };
         };
     };
+    sky_satellite_elements_api_auth_me_sky_satellites_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkySatellitesAnswer"];
+                };
+            };
+        };
+    };
+    sky_balloons_near_api_auth_me_sky_balloons_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkyBalloonsAnswer"];
+                };
+            };
+        };
+    };
+    sky_upcoming_launches_api_auth_me_sky_launches_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkyLaunchesAnswer"];
+                };
+            };
+        };
+    };
+    sky_sources_api_auth_me_sky_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkySources"];
+                };
+            };
+        };
+    };
     list_users_api_admin_users_get: {
         parameters: {
             query?: {
@@ -7724,6 +8550,216 @@ export interface operations {
             };
         };
     };
+    admin_fleet_data_api_admin_fleet_data_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    admin_fleet_history_api_admin_fleet_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    admin_record_fleet_history_api_admin_fleet_history_record_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    admin_import_fleet_history_api_admin_fleet_history_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    admin_import_fleet_issues_api_admin_fleet_issues_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    admin_sync_fleet_check_api_admin_fleet_issues_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    admin_fleet_issues_api_admin_fleet_issues_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+        };
+    };
+    admin_update_fleet_issue_api_admin_fleet_issues__issue_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                issue_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FleetIssueUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_update_fleet_data_api_admin_fleet_data__node_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FleetDataUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     admin_node_claim_api_admin_nodes__node_id__claim_get: {
         parameters: {
             query?: never;
@@ -7789,6 +8825,103 @@ export interface operations {
                 "application/json": components["schemas"]["NodeOwnerUpdate"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_node_reregistration_api_admin_nodes__node_id__reregistration_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_allow_node_reregistration_api_admin_nodes__node_id__reregistration_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["AllowReregistration"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_cancel_node_reregistration_api_admin_nodes__node_id__reregistration_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                node_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -8972,7 +10105,18 @@ export interface operations {
     registerNode: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /**
+                 * @description When the registration was signed, as Unix time in whole seconds. Sent with `Retina-Node-Signature` or not at all.
+                 * @example 1790000000
+                 */
+                "Retina-Node-Timestamp"?: string;
+                /**
+                 * @description `v1=` and the signature by the node's device key, in standard base64 with padding. The operation's description says what is signed and how.
+                 * @example v1=c2hvcnRlbmVkIGZvciB0aGUgZXhhbXBsZQ==
+                 */
+                "Retina-Node-Signature"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -9000,7 +10144,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Refused, without saying why. Unknown device, not yet accepted by Mender, already holding a valid token, and an identity in cooldown are one response, at one latency, with one `Retry-After`. It is also the normal answer while Mender acceptance is pending, and the answer to a node registering too often, so a node that has just been flashed should expect it and keep retrying. */
+            /** @description Refused, without saying why. Unknown device, not yet accepted by Mender, a signature that does not verify or is missing where one is needed, and an identity in cooldown are one response, at one latency, with one `Retry-After`. A node that is already registered gets it too until its owner allows it to register again on the node's page in the dashboard, or an administrator does, or, for a node with no verified owner, until it has been silent for a while. It is also the normal answer while Mender acceptance is pending, and the answer to a node registering too often, so a node that has just been flashed should expect it and keep retrying. */
             403: {
                 headers: {
                     /** @description Seconds to wait before retrying. Honour it, then back off with jitter. */
