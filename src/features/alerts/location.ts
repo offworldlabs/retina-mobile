@@ -6,7 +6,8 @@ import type { LocationPermission } from './model';
 import type { LiveFix } from './sharing';
 
 // The phone's location for anomaly alerts: the permission, one fix, and a foreground watch. No
-// location is kept or logged here, and nothing runs in the background.
+// location is kept or logged here. The updates that run while the app is closed are in
+// background/.
 
 /** A fix that takes longer than this is given up on. */
 const PLACE_TIMEOUT_MS = 15_000;

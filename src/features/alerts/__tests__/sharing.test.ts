@@ -91,3 +91,20 @@ test('pauses for the Retry-After of a 429 and then sends again', async () => {
   await sharer.offer(fix());
   expect(send).toHaveBeenCalledTimes(2);
 });
+
+test('sends again an hour after the clock is put back a day, though a send and a 429 were dated by it', async () => {
+  const { send, sharer, fix, advance } = setup();
+  advance(86_400_000);
+  await sharer.offer(fix());
+  advance(30_000);
+  send.mockRejectedValueOnce(new HttpError(429, null, 3_600_000));
+  await sharer.offer(fix(FAR));
+  expect(send).toHaveBeenCalledTimes(2);
+
+  advance(-86_430_000);
+  await sharer.offer(fix());
+  expect(send).toHaveBeenCalledTimes(2);
+  advance(3_600_000);
+  await sharer.offer(fix());
+  expect(send).toHaveBeenCalledTimes(3);
+});

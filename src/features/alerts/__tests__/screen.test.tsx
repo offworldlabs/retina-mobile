@@ -1,5 +1,6 @@
 /// <reference types="jest" />
 import { act, createElement } from 'react';
+import { AccessibilityInfo, Alert, Platform } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 
@@ -53,6 +54,27 @@ jest.mock('../location', () => ({
   currentPlace: jest.fn(),
   openLocationSettings: jest.fn(),
 }));
+// The decisions of the app-closed switch are tested with it; here the screen shows what it says.
+const mockBackground = {
+  on: false,
+  busy: false,
+  available: true,
+  problem: null as 'refused' | 'withdrawn' | 'failed' | null,
+  turnOn: jest.fn(),
+  turnOff: jest.fn(),
+  openSettings: jest.fn(),
+};
+jest.mock('../background/useBackgroundAlerts', () => ({
+  useBackgroundAlerts: () => {
+    // Like the real hook, it shows its answer by itself.
+    const [, show] = jest.requireActual<typeof import('react')>('react').useState({});
+    const turnOn = async () => {
+      await mockBackground.turnOn();
+      show({});
+    };
+    return { ...mockBackground, turnOn };
+  },
+}));
 jest.mock('@/features/push', () => ({
   usePush: () => ({
     available: true,
@@ -64,6 +86,7 @@ jest.mock('@/features/push', () => ({
 
 const EMAIL = 'owner@example.com';
 const SWITCH = 'Alert me about anomalous objects';
+const CLOSED = 'Alert me when the app is closed';
 const OFF: AlertSettings = {
   enabled: false,
   mode: 'live',
@@ -128,8 +151,16 @@ const texts = () => {
 };
 const press = (label: string) =>
   act(async () => labelled(label)?.props.onClick({ nativeEvent: {} }));
-const flip = (value: boolean) =>
-  act(async () => labelled(SWITCH).props.onChange({ nativeEvent: { value } }));
+const flip = (value: boolean, label = SWITCH) =>
+  act(async () => labelled(label).props.onChange({ nativeEvent: { value } }));
+// Answers the dialog that is up by one of its buttons, or by Android's back button.
+let dialog: jest.SpiedFunction<typeof Alert.alert>;
+const answer = (label: string) =>
+  act(async () => {
+    const [, , buttons, options] = dialog.mock.lastCall!;
+    if (label !== 'back') buttons!.find(({ text }) => text === label)!.onPress!();
+    else if (options?.cancelable) options.onDismiss!();
+  });
 const close = async () => {
   await act(async () => root?.unmount());
   root = null;
@@ -137,6 +168,7 @@ const close = async () => {
 };
 
 beforeEach(() => {
+  dialog = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
   // A refused flip makes the switch reset its native twin, which a test render does not have.
   const report = console.error;
   jest.spyOn(console, 'error').mockImplementation((message, ...rest) => {
@@ -151,6 +183,8 @@ afterEach(async () => {
   gate = Promise.resolve();
   setDraftPlace(null);
   mockPhone.request.mockReset();
+  Object.assign(mockBackground, { on: false, busy: false, available: true, problem: null });
+  mockBackground.turnOn.mockReset();
   await clearSession();
 });
 
@@ -162,12 +196,21 @@ test('alerts are off until the account opts in, and opening the screen asks for 
   expect(patches).toEqual([]);
 });
 
-test('turning on live alerts asks for location only then, and a denial leaves alerts off with a way on', async () => {
+test('turning on live alerts says what the location is for, then asks, and a denial leaves alerts off with a way on', async () => {
   mockPhone.request.mockImplementation(async () => (mockPhone.permission = 'denied'));
   const patches = await open({});
-  expect(mockPhone.request).not.toHaveBeenCalled();
 
   await flip(true);
+  const [title, text, buttons] = dialog.mock.lastCall!;
+  expect(title).toBe('Location for anomaly alerts');
+  expect(text).toBe(
+    "RETINA collects location data to alert you to anomalous objects near you, even when the app is closed or not in use. While the app is closed, it does so only if you also turn on 'Alert me when the app is closed'.",
+  );
+  expect(buttons).toHaveLength(1);
+  expect(labelled(SWITCH).props.disabled).toBe(true);
+  expect(mockPhone.request).not.toHaveBeenCalled();
+
+  await answer('Continue');
   expect(mockPhone.request).toHaveBeenCalledTimes(1);
   expect(patches).toEqual([]);
   expect(labelled(SWITCH).props.value).toBe(false);
@@ -176,9 +219,29 @@ test('turning on live alerts asks for location only then, and a denial leaves al
   expect(openLocationSettings).toHaveBeenCalledTimes(1);
 });
 
+test('on Android the location is asked for only after Continue, and a no to the dialog changes nothing', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockPhone.request.mockImplementation(async () => (mockPhone.permission = 'granted'));
+  const patches = await open({});
+  await flip(true);
+  await answer('Not now');
+  await press('My location');
+  await answer('back');
+  expect(dialog).toHaveBeenCalledTimes(2);
+  expect(mockPhone.request).not.toHaveBeenCalled();
+  expect(patches).toEqual([]);
+  expect(labelled(SWITCH).props).toMatchObject({ on: false, enabled: true });
+
+  await flip(true);
+  await answer('Continue');
+  expect(mockPhone.request).toHaveBeenCalledTimes(1);
+  expect(patches).toEqual([{ enabled: true, mode: 'live' }]);
+});
+
 test('with location allowed, turning on live alerts sends one change and shows the server answer', async () => {
   const patches = await open({}, 'granted');
   await flip(true);
+  expect(dialog).not.toHaveBeenCalled();
   expect(mockPhone.request).not.toHaveBeenCalled();
   expect(patches).toEqual([{ enabled: true, mode: 'live' }]);
   expect(labelled(SWITCH).props.value).toBe(true);
@@ -257,6 +320,98 @@ test('alerts show as on only once the server has taken the change', async () => 
 test('with alerts on and the location never asked about, the screen offers to allow it', async () => {
   await open({ enabled: true }, 'unknown');
   await press('Allow location');
+  expect(mockPhone.request).not.toHaveBeenCalled();
+  await answer('Continue');
   expect(mockPhone.request).toHaveBeenCalledTimes(1);
   expect(labelled('Use a fixed place instead')).toBeDefined();
+});
+
+test('on iPhone the app-closed switch starts off, asks at once, and reads on once the permission is given', async () => {
+  mockBackground.turnOn.mockImplementation(async () => {
+    mockBackground.on = true;
+    return { ok: true };
+  });
+  await open({ enabled: true }, 'granted');
+  expect(labelled(CLOSED).props.value).toBe(false);
+  expect(texts()).toContain(
+    'Also sends your location while the app is closed. iOS decides when to wake the app, so if you swipe it away, alerts may stop until you open it again.',
+  );
+
+  await flip(true, CLOSED);
+  expect(mockBackground.turnOn).toHaveBeenCalledTimes(1);
+  expect(dialog).not.toHaveBeenCalled();
+  expect(labelled(CLOSED).props.value).toBe(true);
+});
+
+test('on Android a dialog comes before the background permission, and Not now keeps the switch off', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  await open({ enabled: true }, 'granted');
+  expect(texts()).toContain('Also sends your location while the app is closed.');
+  await flip(true, CLOSED);
+  expect(dialog.mock.lastCall![0]).toBe('Location while the app is closed');
+  expect(labelled(CLOSED).props).toMatchObject({ on: false, enabled: false });
+  await answer('Not now');
+  expect(mockBackground.turnOn).not.toHaveBeenCalled();
+  expect(labelled(CLOSED).props).toMatchObject({ on: false, enabled: true });
+
+  await flip(true, CLOSED);
+  await answer('Continue');
+  expect(mockBackground.turnOn).toHaveBeenCalledTimes(1);
+});
+
+test('a refused or withdrawn background permission leaves the switch off with a note and the settings', async () => {
+  mockBackground.turnOn.mockImplementation(async () => {
+    mockBackground.problem = 'refused';
+    return { ok: false, reason: 'needs-settings' };
+  });
+  await open({ enabled: true }, 'granted');
+  await flip(true, CLOSED);
+  expect(labelled(CLOSED).props.value).toBe(false);
+  expect(
+    texts().some((text) => text.startsWith("Location access while the app is closed wasn't")),
+  ).toBe(true);
+  await press('Open settings');
+  expect(mockBackground.openSettings).toHaveBeenCalledTimes(1);
+  await close();
+
+  mockBackground.problem = 'withdrawn';
+  await open({ enabled: true }, 'granted');
+  expect(labelled(CLOSED).props.value).toBe(false);
+  expect(texts().some((text) => text.includes('is no longer allowed'))).toBe(true);
+  expect(labelled('Open settings')).toBeDefined();
+});
+
+test('the app-closed switch is absent for a fixed place and with alerts off, and disabled until location is allowed', async () => {
+  await open({ enabled: true, mode: 'fixed', fixed_location: PLACE }, 'granted');
+  expect(labelled(CLOSED)).toBeUndefined();
+  await close();
+  await open({}, 'granted');
+  expect(labelled(CLOSED)).toBeUndefined();
+  await close();
+
+  mockBackground.available = false;
+  await open({ enabled: true }, 'denied');
+  expect(labelled(CLOSED).props.disabled).toBe(true);
+  expect(texts()).toContain('Location has to be allowed first.');
+});
+
+test('a problem note is announced on iOS and sits in a live region for Android', async () => {
+  const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+  const regions = () =>
+    root!.container.queryAll((node) => node.props.accessibilityLiveRegion === 'polite');
+  mockBackground.problem = 'withdrawn';
+  await open({ enabled: true }, 'granted');
+  expect(announce).toHaveBeenLastCalledWith(
+    'Location access while the app is closed is no longer allowed, so the switch is off.',
+  );
+  expect(regions()).toHaveLength(1);
+  await close();
+
+  const os = Platform.OS;
+  Platform.OS = 'android';
+  announce.mockClear();
+  await open({ enabled: true }, 'granted');
+  Platform.OS = os;
+  expect(announce).not.toHaveBeenCalled();
+  expect(regions()).toHaveLength(1);
 });
