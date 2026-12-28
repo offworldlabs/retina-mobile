@@ -1628,7 +1628,7 @@
           "auth"
         ],
         "summary": "Request Magic Link",
-        "description": "Mail a sign-in link, if the address is one we should mail.\n\nAnswers 202 identically whether or not a link was minted and queued, and the\ncaller's response time must not vary with that either. The alternative is\nan oracle for which addresses own receivers. So the response goes before\nanything looks at the address: minting the link, which writes nothing for\nan address at its cap, and queueing its mail run after it\n(_mail_sign_in_link). The outbox's worker (services/mail_outbox.py) calls\nthe provider, so nothing waits on the provider, slow or down.",
+        "description": "Mail a sign-in link, if the address is one we should mail.\n\nAnswers 202 identically whether or not a link was minted and queued, and the\ncaller's response time must not vary with that either. The alternative is\nan oracle for which addresses own receivers. So the response goes before\nanything looks at the address or touches the database: recording the\nrequest, minting the link, which writes nothing for an address at its cap,\nand queueing its mail run after it (_mail_sign_in_link). The outbox's worker\n(services/mail_outbox.py) calls the provider, so nothing waits on the\nprovider, slow or down.\n\n`request` in the answer is a handle for what was asked. Whoever asked keeps\nit and sends it with the code from the mail\n(`POST /api/auth/magic-link/code`), since a code signs in only with the\nrequest it was mailed for. Asking again, they send it here and are answered\nthe same one, so the code they have stays good until a newer one is mailed;\nwithout one the answer carries a fresh one. That is decided by what was sent\nalone, whether or not a mail follows and past the quota as well, so it is as\nsilent about the address as the rest of the answer.",
         "operationId": "request_magic_link_api_auth_magic_link_post",
         "requestBody": {
           "content": {
@@ -1645,7 +1645,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/MagicLinkAccepted"
+                }
               }
             }
           },
@@ -1738,6 +1740,68 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/magic-link/code": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign In With Code",
+        "description": "Sign in with the code from a sign-in mail, typed where the mail was asked for.\n\nSend the code with the `request` that `POST /api/auth/magic-link` answered. A\ncode works once, for 15 minutes, and only with the request it was mailed for,\nwhich allows 5 tries. It spends the link in the same mail, and the link\nspends it.\n\nAnswers as redeeming the link does. The console's session is the auth_token\ncookie. The app's, client \"app\", is the `session_token` in the answer, with\nno cookie set.",
+        "operationId": "sign_in_with_code_api_auth_magic_link_code_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`wrong_code`: not the code mailed for this request; it may be typed again. `expired`: the request is unknown or was last asked for over 15 minutes ago, or its code or link was already used. `too_many_tries`: the request has had its 5 tries. The last two need a new mail.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeRefused"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "`throttled`: too many codes sent from this network; see the Retry-After header. It does not count as a try.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeRefused"
                 }
               }
             }
@@ -9340,6 +9404,43 @@
         ],
         "title": "ClaimToken"
       },
+      "CodeRefusal": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "wrong_code",
+              "expired",
+              "too_many_tries",
+              "throttled"
+            ],
+            "title": "Reason"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "For the person who typed the code, to show as it is."
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason",
+          "message"
+        ],
+        "title": "CodeRefusal"
+      },
+      "CodeRefused": {
+        "properties": {
+          "detail": {
+            "$ref": "#/components/schemas/CodeRefusal"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "title": "CodeRefused"
+      },
       "ConfigResponse": {
         "properties": {
           "config_version": {
@@ -10755,6 +10856,27 @@
         ],
         "title": "LookupResult"
       },
+      "MagicLinkAccepted": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "accepted",
+            "title": "Status"
+          },
+          "request": {
+            "type": "string",
+            "title": "Request",
+            "description": "Names this request. Keep it and send it with the code from the mail to `POST /api/auth/magic-link/code`. It signs nobody in by itself."
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "request"
+        ],
+        "title": "MagicLinkAccepted",
+        "description": "What asking for a sign-in mail answers, whoever the address belongs to."
+      },
       "MagicLinkConsume": {
         "properties": {
           "token": {
@@ -10803,6 +10925,18 @@
             ],
             "title": "Client",
             "default": "web"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request",
+            "description": "When asking again for the same address, the `request` the earlier ask answered. The code already mailed then stays good until a newer one is mailed."
           }
         },
         "type": "object",
@@ -11704,6 +11838,35 @@
         "title": "SatelliteElements",
         "description": "One OMM element set, keyed and typed as CelesTrak's FORMAT=json writes it."
       },
+      "SignInCode": {
+        "properties": {
+          "request": {
+            "type": "string",
+            "title": "Request",
+            "description": "The `request` that asking for the mail answered."
+          },
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "description": "The code from the mail, as typed: case, spaces and dashes do not matter."
+          },
+          "client": {
+            "type": "string",
+            "enum": [
+              "web",
+              "app"
+            ],
+            "title": "Client",
+            "default": "web"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request",
+          "code"
+        ],
+        "title": "SignInCode"
+      },
       "SignedIn": {
         "properties": {
           "user": {
@@ -11722,7 +11885,7 @@
           "user"
         ],
         "title": "SignedIn",
-        "description": "What redeeming a sign-in link answers."
+        "description": "What redeeming a sign-in link, or the code mailed with it, answers."
       },
       "SkyBalloonsAnswer": {
         "properties": {

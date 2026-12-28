@@ -13,6 +13,7 @@ import {
 import {
   confirmEmailChange as spendEmailChangeLink,
   consumeMagicLink,
+  consumeSignInCode,
   deleteMyAccount,
   fetchMe,
   logout,
@@ -21,11 +22,13 @@ import {
   setAuthTokenProvider,
   setSessionEndedHandler,
   unregisterPushToken,
+  type OpenedSession,
 } from '@/api';
 
 import {
   clearSession,
   currentSession,
+  forgetSignInRequest,
   restoreSession,
   saveSession,
   type StoredSession,
@@ -45,6 +48,12 @@ export interface Auth {
    * leaves the current session untouched.
    */
   signInWithLink(linkToken: string): Promise<{ email: string }>;
+  /**
+   * The same with the code from the mail asked for as `request`. Rejects with the ApiError
+   * (HttpError 400 with a reason: `wrong_code`, `expired` or `too_many_tries`; others as thrown)
+   * and then leaves the current session untouched.
+   */
+  signInWithCode(request: string, code: string): Promise<{ email: string }>;
   /**
    * Forgets the session locally at once (store, state, query cache), then removes this device's
    * push token and logs the session out on the server with the old token, best effort. Never
@@ -213,19 +222,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshEmail, sync]);
 
-  const signInWithLink = useCallback(
-    async (linkToken: string) => {
-      const { sessionToken, user } = await consumeMagicLink(linkToken);
-      // A session restored after the link was spent is still the one being replaced.
+  const adopt = useCallback(
+    async ({ sessionToken, user }: OpenedSession) => {
+      // A session restored after the link or code was spent is still the one being replaced.
       await restoreSession();
       const previous = currentSession();
       void saveSession({ token: sessionToken, email: user.email }).catch(ignore);
+      void forgetSignInRequest();
       queryClient.clear();
       sync();
       if (previous && previous.token !== sessionToken) void logout(previous.token).catch(ignore);
       return { email: user.email };
     },
     [sync],
+  );
+
+  const signInWithLink = useCallback(
+    async (linkToken: string) => adopt(await consumeMagicLink(linkToken)),
+    [adopt],
+  );
+
+  const signInWithCode = useCallback(
+    async (request: string, code: string) => adopt(await consumeSignInCode(request, code)),
+    [adopt],
   );
 
   const signOut = useCallback(async () => {
@@ -300,8 +319,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const auth = useMemo<Auth>(
-    () => ({ state, signInWithLink, signOut, confirmEmailChange, refreshAccount, deleteAccount }),
-    [state, signInWithLink, signOut, confirmEmailChange, refreshAccount, deleteAccount],
+    () => ({
+      state,
+      signInWithLink,
+      signInWithCode,
+      signOut,
+      confirmEmailChange,
+      refreshAccount,
+      deleteAccount,
+    }),
+    [
+      state,
+      signInWithLink,
+      signInWithCode,
+      signOut,
+      confirmEmailChange,
+      refreshAccount,
+      deleteAccount,
+    ],
   );
   return <AuthContext.Provider value={auth}>{children}</AuthContext.Provider>;
 }

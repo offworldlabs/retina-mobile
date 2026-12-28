@@ -3,7 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'test-renderer';
 
 import { queryClient } from '@/api';
-import { AuthProvider, useAuth, type AuthState } from '../AuthProvider';
+import { AuthProvider, useAuth, type Auth, type AuthState } from '../AuthProvider';
 
 // The app config the native build embeds; jest-expo's stand-in carries no `extra`.
 jest.mock('expo-constants', () => ({
@@ -95,4 +95,77 @@ test('a session that ends on the claim screen is cleared without a sign-in modal
   expect(state).toEqual({ status: 'signed-out' });
   expect(mockKeychain.has('retina.session')).toBe(false);
   expect(queryClient.getQueryData(['owner', 'nodes'])).toBeUndefined();
+});
+
+test('keeps a sign-in request across restarts for its 15 minutes, and does without a failing store', async () => {
+  const asked = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(asked);
+  const request = {
+    email: 'owner@example.com',
+    request: 'handle',
+    expiresAt: asked + 900_000,
+  };
+  await startApp().keepSignInRequest(request);
+  clock.mockReturnValue(asked + 899_999);
+  await expect(startApp().restoreSignInRequest()).resolves.toEqual(request);
+  clock.mockReturnValue(asked + 900_000);
+  await expect(startApp().restoreSignInRequest()).resolves.toBeNull();
+  expect(mockKeychain.has('retina.sign-in-request')).toBe(false);
+  clock.mockRestore();
+
+  const locked = () => {
+    throw new Error('locked');
+  };
+  const reads = jest.spyOn(mockKeychain, 'get').mockImplementation(locked);
+  const writes = jest.spyOn(mockKeychain, 'set').mockImplementation(locked);
+  const store = startApp();
+  await expect(store.keepSignInRequest(request)).resolves.toBeUndefined();
+  await expect(store.restoreSignInRequest()).resolves.toBeNull();
+  reads.mockRestore();
+  writes.mockRestore();
+});
+
+test('a link and a code sign in alike: new session, empty cache, no request, old session out', async () => {
+  const token = 'x'.repeat(43);
+  const loggedOut: (string | null)[] = [];
+  const server = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const { url, headers } = input as Request;
+    if (url.endsWith('/logout')) loggedOut.push(headers.get('Authorization'));
+    const user = { id: 'u2', email: 'second@example.com' };
+    // The start-up check of the first account goes unanswered.
+    const known = !url.endsWith('/me');
+    return new Response(JSON.stringify({ user, session_token: token }), {
+      status: known ? 200 : 503,
+    });
+  });
+  for (const signIn of [
+    (auth: Auth) => auth.signInWithLink('link'),
+    (auth: Auth) => auth.signInWithCode('handle', 'WDJB-MJHT'),
+  ]) {
+    const { saveSession } = jest.requireActual<TokenStore>('../tokenStore');
+    await saveSession(session);
+    mockKeychain.set('retina.sign-in-request', '{}');
+    let auth: Auth | undefined;
+    const Probe = () => {
+      auth = useAuth();
+      return null;
+    };
+    const root = createRoot();
+    await act(async () => root.render(createElement(AuthProvider, null, createElement(Probe))));
+    queryClient.setQueryData(['owner', 'nodes'], []);
+    await act(async () => {
+      await expect(signIn(auth!)).resolves.toEqual({ email: 'second@example.com' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(auth!.state).toEqual({ status: 'signed-in', email: 'second@example.com' });
+    expect(JSON.parse(mockKeychain.get('retina.session')!)).toEqual({
+      token,
+      email: 'second@example.com',
+    });
+    expect(mockKeychain.has('retina.sign-in-request')).toBe(false);
+    expect(queryClient.getQueryData(['owner', 'nodes'])).toBeUndefined();
+    expect(loggedOut.splice(0)).toEqual([`Bearer ${session.token}`]);
+    await act(async () => root.unmount());
+  }
+  server.mockRestore();
 });

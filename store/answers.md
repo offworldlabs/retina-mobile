@@ -10,7 +10,8 @@ Fields only Jehan can fill are marked `[JEHAN: ...]`. Section 7 lists them all.
 - config = retina-mobile `5c354a9`, `app.config.ts`: the iOS privacy manifest, export compliance and blocked Android permissions.
 - server = retina-server `af148e58`: main `f3f05307` plus #752 (app sign-in) and #755 (push). Every server file cited here except the nginx template and `docker-compose.yml` is identical on main.
 - page = retina-server `100df418`, `dashboard/src/pages/user/DeleteAccountPage.tsx`: the public deletion page.
-- this tree = the retina-mobile commit this file is in; server now = the retina-server commit named in `openapi/source.json`; server next = the retina-server branch `fix/account-leftovers` (read at its commit `eb3e297`), not merged yet; page next = the public deletion page, `dashboard/src/pages/user/DeleteAccountPage.tsx`, in that same branch. Both have to be live before the forms are sent (section 8, item 10). What is said about location, the camera, anomaly alerts, account deletion and that page cites these four.
+- this tree = the retina-mobile commit this file is in; server now = retina-server main `3c554bb1`; server next = the retina-server branch `fix/account-leftovers` (read at its commit `eb3e297`), not merged yet; page next = the public deletion page, `dashboard/src/pages/user/DeleteAccountPage.tsx`, in that same branch. Both have to be live before the forms are sent (section 8, item 10). What is said about location, the camera, anomaly alerts, account deletion and that page cites these four.
+- server codes = the retina-server commit named in `openapi/source.json`, `3d7c8149` on the branch `feat/sign-in-codes`: server now plus the code in the sign-in mail and the review sign-in, not merged yet. It has to be live before the forms are sent too (section 8, item 11). What is said about codes cites it and this tree.
 - Store rules come from the official page named next to them. They were read on 2026-12-02, the ones about location, the camera and purposes on 2026-12-23, the ones about review notes on 2026-12-24, and the ones about the location disclosure on 2026-12-25.
 
 ## 1. App Privacy (App Store Connect)
@@ -44,17 +45,18 @@ For every type: linked to the user = Yes, used for tracking = No, purpose = App 
 | Identifiers > User ID             | The account id. The session the app signs in with: the app keeps the token in the Keychain or Keystore and sends it as a Bearer header, the server keeps only its SHA-256. The ids of API keys the owner creates.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | app `src/auth/tokenStore.ts:9-14`, `src/api/client.ts:104-112`; server `backend/core/sessions.py:177-187`, `backend/core/users.py:133`, `backend/core/users.py:207-236`, `backend/core/api_access.py:130-138`                                                                                                                                                                                                                                                                                                                                                           |
 | Identifiers > Device ID           | The Expo push token and its platform, sent only while signed in and only once the owner allows notifications. For every sign-in, a device label such as "RETINA app on iOS" and the network it came from as a /24 or /48, never the full address.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | app `src/features/push/registration.ts:35-36`, `:44`, `:51`, `src/api/push.ts:62-69`, `src/features/push/PushProvider.tsx:119`; server `backend/core/push.py:33-49`, `backend/core/sessions.py:185-186`, `backend/core/sessions.py:943-973`, `backend/routes/auth.py:68-70`, `backend/routes/auth.py:86-88`                                                                                                                                                                                                                                                             |
 | User Content > Other User Content | Labels an owner gives their nodes, shown only to that owner. Names an owner gives their API keys.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | app `src/api/owner.ts:555-570`, `src/api/account.ts:347-350`, `src/features/nodes/detail/LabelPrivacyCard.tsx:51`; server `backend/core/nodes.py:300-324`, `backend/core/api_access.py:133`                                                                                                                                                                                                                                                                                                                                                                             |
-| Location > Precise Location       | For anomaly alerts, either the phone's position (latitude, longitude, accuracy, time) or a fixed place the owner chose instead. The position is sent only while signed in with alerts turned on, and with the app closed only after the owner turns on "Alert me when the app is closed". The server keeps the newest position only, and deletes it after 6 hours without an update (the server's default), when alerts are turned off or moved to a fixed place, at sign-out and with the account. If the phone is offline at sign-out, the 6 hours apply. It keeps a fixed place until the owner changes it, turns alerts off or deletes the account. The sky view, the satellite passes and the map also read the position while they are open, to show the aircraft, the alerted object, satellites, stars, weather balloons and rocket launch sites around it. The sky view sends it to get the aircraft and weather balloons, and the map to get weather balloons. Those requests are answered in real time and the position is not stored. The rest is worked out on the phone. | this tree `src/api/anomalyAlerts.ts:90-96`, `:102-106`, `src/features/alerts/model.ts:64`, `src/features/alerts/AlertLocationProvider.tsx:66-119`, `src/features/alerts/background/task.ts:64-82`, `src/auth/AuthProvider.tsx:231-242`, `src/api/sky.ts:95-102`, `src/api/skyObjects.ts:238-245`; server now `backend/core/anomaly_alerts.py:23-25`, `:51-89`, `backend/services/anomaly_alert_subscriptions.py:202-206`, `:289-293`, `backend/services/anomaly_alert_config.py:147-150`, `backend/routes/sky_aircraft.py:3-6`, `backend/routes/sky_objects.py:102-103` |
+| Location > Precise Location       | For anomaly alerts, either the phone's position (latitude, longitude, accuracy, time) or a fixed place the owner chose instead. The position is sent only while signed in with alerts turned on, and with the app closed only after the owner turns on "Alert me when the app is closed". The server keeps the newest position only, and deletes it after 6 hours without an update (the server's default), when alerts are turned off or moved to a fixed place, at sign-out and with the account. If the phone is offline at sign-out, the 6 hours apply. It keeps a fixed place until the owner changes it, turns alerts off or deletes the account. The sky view, the satellite passes and the map also read the position while they are open, to show the aircraft, the alerted object, satellites, stars, weather balloons and rocket launch sites around it. The sky view sends it to get the aircraft and weather balloons, and the map to get weather balloons. Those requests are answered in real time and the position is not stored. The rest is worked out on the phone. | this tree `src/api/anomalyAlerts.ts:90-96`, `:102-106`, `src/features/alerts/model.ts:64`, `src/features/alerts/AlertLocationProvider.tsx:66-119`, `src/features/alerts/background/task.ts:64-82`, `src/auth/AuthProvider.tsx:250-261`, `src/api/sky.ts:95-102`, `src/api/skyObjects.ts:238-245`; server now `backend/core/anomaly_alerts.py:23-25`, `:51-89`, `backend/services/anomaly_alert_subscriptions.py:202-206`, `:289-293`, `backend/services/anomaly_alert_config.py:147-150`, `backend/routes/sky_aircraft.py:3-6`, `backend/routes/sky_objects.py:102-103` |
 
 Why each answer:
 
 - Linked: every row is stored against the account id (`backend/core/users.py:223`, `backend/core/push.py:42`, `backend/core/api_access.py:132`, `backend/core/nodes.py:322`; for location server now `backend/core/anomaly_alerts.py:58`, `:78`). Apple treats personal data as linked.
-- Purpose: the data signs the owner in, mails sign-in links, shows their devices so they can sign one out, delivers node alerts and anomaly alerts, shows the sky around the phone and names their nodes and keys. Nothing is used for analytics, advertising, marketing or personalisation. The server has no analytics or marketing code (no Sentry, PostHog, Mixpanel, Amplitude, Segment or gtag).
+- Purpose: the data signs the owner in, mails sign-in links and codes, shows their devices so they can sign one out, delivers node alerts and anomaly alerts, shows the sky around the phone and names their nodes and keys. Nothing is used for analytics, advertising, marketing or personalisation. The server has no analytics or marketing code (no Sentry, PostHog, Mixpanel, Amplitude, Segment or gtag).
 - Network prefix: Apple asks for stored IP data to be declared by its use. Its only use is the device list (app `src/features/account/SessionsSection.tsx:134`), so it goes under Device ID.
 - Session token: Apple's exemption covers a token "sent on a server call and not retained". RETINA keeps its hash for up to 30 days (`backend/core/sessions.py:70-73`), so it is declared.
 - Push token: `getExpoPushTokenAsync` sends the APNs device token to Expo's push service to get the Expo token. That is the same Device ID for the same purpose.
 - Location: Apple's line for Precise is "the same or greater resolution as a latitude and longitude with three or more decimal places". The app sends the coordinates as the phone gives them, not rounded (this tree `src/api/anomalyAlerts.ts:104`), so it is Precise Location.
 - Anomaly alerts sent: the server keeps each one for about an hour. The direction to look, worked out from the owner's place, is cleared once the alert is delivered (server now `backend/services/anomaly_alert_watcher.py:265-285`, `:723`). It belongs to the same location type and purpose.
+- Sign-in requests: for a request for a sign-in mail the server keeps one row: hashes of the request's handle, the address, the code and the link, the number of tries and two times. It holds no address or code in clear and no account id. The address and the code are hashed under the handle, which the asking phone or browser keeps and the server does not. The row expires 15 minutes after the mail was last asked for. It is deleted when a code signs in with it, and at the latest with the first request for a sign-in mail, from anyone, after it has expired (server codes `backend/core/users.py:208-238`, `backend/core/sign_in_requests.py:78-85`, `:112-118`, `:197`, `:212-213`). It serves the sign-in only and is covered by Email Address.
 
 ### 1.3 Not collected
 
@@ -119,7 +121,7 @@ If the form asks whether location is processed ephemerally, answer No. Google's 
 
 Why Device or other IDs is required: see 2.4.
 
-Purposes not chosen: Analytics, Developer communications, Advertising or marketing, Personalization. Google's Personalization is "showing recommended content or suggestions", for example "delivering local news based on the user's location". Anomaly alerts and the sky view are features the owner turns on or opens, and they cannot work without a place, so location is App functionality only. The server only sends transactional mail: sign-in links, claim requests and address changes.
+Purposes not chosen: Analytics, Developer communications, Advertising or marketing, Personalization. Google's Personalization is "showing recommended content or suggestions", for example "delivering local news based on the user's location". Anomaly alerts and the sky view are features the owner turns on or opens, and they cannot work without a place, so location is App functionality only. The server only sends transactional mail: sign-in links and codes, claim requests and address changes.
 
 ### 2.3 Why nothing is "shared"
 
@@ -161,6 +163,7 @@ The answers above must match the public page. It says (page next):
 These match the code:
 
 - Account row, sessions and links: server next `backend/services/accounts.py:94-140`, `backend/core/sessions.py:730-835`.
+- Sign-in codes: a code works only through the link in the same mail, so it ends with that link (server codes `backend/core/sign_in_requests.py:194-196`).
 - Node names: server next `backend/core/sessions.py:814`.
 - Expired links, on a timer every 10 minutes: server next `backend/core/auth.py:169-186`, `backend/services/tasks/link_sweep.py:20-30`, `backend/config/constants.py:1112`.
 - Push tokens go with their sessions: server `backend/core/push.py:17-20`.
@@ -170,7 +173,7 @@ These match the code:
 - Mail records: server `backend/services/mail_outbox.py:115`, `:850-856`.
 - Backups: server `backend/config/constants.py:744-745`.
 
-The page also names the kept data in section 8, items 2 and 6. Two things the code keeps are not on the page: a failed mail's recipient address in the container logs (item 4), and the account id in node events copied to the test and staging servers (item 6).
+The page also names the kept data in section 8, items 2 and 6. Two things the code keeps are not on the page: a failed mail's recipient address in the container logs (item 4), and the account id in node events copied to the test and staging servers (item 6). The row of hashes for a recent sign-in request (1.2) is not on it either. It does not name the account.
 
 Google: "All user data indicated as collected in your data safety section is within scope" of deletion, and kept data needs a clear reason. Section 8 lists where the code keeps more than this, or differs from the page.
 
@@ -273,7 +276,7 @@ Where: App content > Content ratings > Start. Google does not publish the questi
 
 ### 5.1 The problem
 
-- Sign-in is by emailed link only (app `src/app/sign-in.tsx:62`). The link lasts 15 minutes (server `backend/core/auth.py:28`).
+- Sign-in is by email, without a password: with the link in the mail, or with the code next to it (this tree `src/app/sign-in.tsx:232`). Both last 15 minutes and work once (server codes `backend/core/auth.py:28`, `backend/services/mail_templates.py:213-218`). A reviewer cannot open the mailbox, so they need a code that does not come by mail.
 - Signed out, a reviewer can see the map and aircraft search. My nodes, node alerts, anomaly alerts and account deletion need an account. Apple checks that deletion works.
 - The sky view needs no account for the camera picture and, with location allowed, the Moon, the planets and the stars. Its aircraft, satellites, weather balloons and rocket launches and its list of satellite passes need one (this tree `src/features/sky/useSkyAircraft.ts:31`, `src/features/sky/useSatellites.ts:39`). The button that opens it is on the map only after sign-in (`src/features/map/SkyButton.tsx:20-22`), so a reviewer has to sign in to see any of it.
 - Both stores check the new features. Apple: they "must be described with specificity in the Notes for Review section of App Store Connect (generic descriptions will be rejected) and accessible for review" (https://developer.apple.com/app-store/review/guidelines/, 2.3.1). Google: "Our review team must be able to verify that an app offers the declared feature that requires access to a location in the background" (https://support.google.com/googleplay/android-developer/answer/9799150?hl=en). The production server has to have them switched on (section 8, item 9).
@@ -281,53 +284,56 @@ Where: App content > Content ratings > Start. Google does not publish the questi
 - Google: sign-in details "must be accessible at all times, reusable, and valid regardless of user location". "If your app typically requires a 2-Step verification code or One-time password, make sure to provide reusable login credentials that can bypass these requirements." Details must be in English (https://support.google.com/googleplay/android-developer/answer/15748846?hl=en).
 - Neither store has a page on email-link sign-in.
 
-### 5.2 Options
+### 5.2 How a reviewer signs in
 
-#### Option 1 (recommended): sign-in codes for everyone, plus one review account with a fixed code
+Codes for everyone, plus one review account with a fixed code. Both are built: the server part in the server branch `feat/sign-in-codes`, the app part in this branch. Both branches wait to be merged and released (section 8, item 11).
 
-- Every sign-in mail carries a short code next to the link. The sign-in screen gets an "Enter the code" field, so anyone can sign in when the mail is open on another device.
-- For one review address set in the server config, the server also accepts a fixed code that does not expire. It is stored as a hash, set by Jehan as a server secret, and he can change it at any time.
-- The reviewer types the review address, then the code from the review notes.
-- This fits both stores' text: Apple's "authentication code ... in the Notes field", and Google's "reusable login credentials that can bypass" a one-time code.
-- Needs from Jehan:
-  - His OK to keep one fixed credential in production.
-  - A review address on a domain he controls: `[JEHAN: review address, e.g. review@example.com]`.
-  - The code itself, set by him on the production server. We never see it.
-  - A node for the review account, so My nodes and alerts show something. An administrator can assign one (server `backend/routes/admin.py`, node ownership override).
-  - Someone to put the node back if a reviewer deletes the account, since a fixed-code sign-in after a deletion creates a new, empty account.
-- Needs from the server: issuing and checking codes (hashed, single use, short life, attempt limits per address and per source); the fixed-code exception for the one configured address, off when unset; an event log line for each review sign-in; tests. The session handed to the app is the one #752 already gives.
-- Needs from the app: the code field on the sign-in screen, and tests.
+What is there:
 
-#### Option 2: a fixed code for the review address only
+- The code in the mail: a sign-in mail asked for in the app or on the web has a code of 8 letters under the link (server codes `backend/routes/auth.py:354`, `backend/services/mail_templates.py:213-218`, `backend/core/sign_in_requests.py:39`). After asking, the app shows the field "Enter the code", so anyone can sign in when the mail is open on another device (this tree `src/app/sign-in.tsx:236-246`, `src/features/auth/CodeField.tsx:59`).
+- Its limits: it works once, for 15 minutes, only for the request it was mailed for, and with 5 tries (server codes `backend/core/sign_in_requests.py:36`, `:161-198`). The code and the link use each other up. One network gets 5 checks a minute (server codes `backend/routes/auth.py:138-139`, `:527-528`).
+- The review account: for one address in the server's settings, the server also takes a fixed code of 16 letters that does not expire (server codes `backend/services/review_setting.py:34-35`, `backend/services/review_sign_in.py:39-73`). It stores only a hash of that code (server codes `backend/services/review_setting.py:98-101`).
+- It is off until both settings are in `backend/.env`, and a wrong setting keeps it off (server codes `backend/services/review_setting.py:104-125`).
+- It signs in to an ordinary account without administrator rights (server codes `backend/core/users.py:691-695`). Each sign-in with the fixed code writes a line in the event log (server codes `backend/routes/auth.py:552`, `backend/services/review_sign_in.py:103-113`).
+- While it is on, the review account cannot change its own address, so one reviewer cannot lock out the next (server codes `backend/services/account_email.py:149-157`, `:271-272`).
 
-- The same server switch, with no codes in normal sign-in mail.
-- Less work. But the app needs a code field that only the review account can use, which real users will see and find confusing.
+This fits both stores' text: Apple's "authentication code ... in the Notes field", and Google's "reusable login credentials that can bypass" a one-time code.
 
-#### Option 3: a shared review mailbox
+What only Jehan can do once the server branch is deployed to production:
 
-- Jehan creates a mailbox and gives reviewers its webmail login. The reviewer asks for a link in the app and opens the mail on the review device.
-- No code changes.
-- Risks: the link lasts 15 minutes. It opens the app only when tapped on the same device. Mail providers can block a sign-in from a new country or ask for a second step, which goes against Google's "valid regardless of user location". It also gives reviewers a whole mailbox.
+1. `[JEHAN: review address, e.g. review@example.com]`. It needs `review` before the @ (server codes `backend/services/review_setting.py:93-94`) and a mailbox of his own, because asking still sends a mail there. Use a new address that no account has.
+2. `[JEHAN: review code]`. The server makes it and shows it once, with two lines for `backend/.env`. Run this with his address in place of the example:
 
-#### Rejected: a pre-signed session link in the notes
+   ```bash
+   cd /opt/retina-server && docker compose exec -w /app/backend server python3 -m scripts.review_code review@example.com
+   ```
 
-Sessions end after 7 days idle and 30 days at most (server `backend/core/sessions.py:70-73`), so it can expire before review starts.
+   Copy the code for the store forms, put the two lines (`REVIEW_SIGNIN_EMAIL` and `REVIEW_SIGNIN_CODE_HASH`) into `backend/.env`, then run `docker compose up -d server`. The server's log then says "Review sign-in is on". To change the code, run the command again and replace both lines.
 
-#### Not suitable: a demo mode
+3. `[JEHAN: a node for the review account]`, so that My nodes and node alerts have something to show. The account exists after its first sign-in, so sign in once with the address and the code, then assign the node in the admin console (server codes `backend/routes/admin.py:699-742`). This takes the node from its present owner, so use one of his own.
+4. `[JEHAN: someone to put the node back]` if a reviewer deletes the account. The next sign-in with the code then makes a new, empty account (server codes `backend/services/review_sign_in.py:62-67`, `backend/core/users.py:715-719`), and step 3 has to be done again.
 
-Apple accepts one only "with prior approval by Apple", and it must show "your app's full features". Google has no equivalent.
+The server's `docs/runbook.md`, "Review sign-in", has the same steps in full, with the log lines and how to switch it off (server codes, lines 443-532).
 
-### 5.3 Review notes (draft, not ready to send: the sign-in step is pending)
+Not chosen:
 
-Pending: step 3 of "Sign in" is not in the app yet. There is no "Enter the code" button until option 1 of 5.2 is built. Send these notes only with a build that has it.
+- A fixed code without codes for everyone: the app would show all its users a code field that only the reviewer can use.
+- A shared review mailbox: mail providers can block a sign-in from a new country or ask for a second step, which goes against Google's "valid regardless of user location". It also gives reviewers a whole mailbox.
+- A pre-signed session link in the notes: sessions end after 7 days idle and 30 days at most (server `backend/core/sessions.py:70-73`), so it can expire before review starts.
+- A demo mode: Apple accepts one only "with prior approval by Apple", and it must show "your app's full features". Google has no equivalent.
+
+### 5.3 Review notes
+
+The steps are the ones of the app in this branch. They work once the server branch is live, the steps in 5.2 are done (the two settings and the node) and the features are switched on (section 8, items 9 and 11). Send the notes with a build of this branch.
 
 ```text
 RETINA shows aircraft detected by a network of passive radar receivers. The Map and Aircraft tabs work without an account. Everything below needs the review account.
 
-Sign in:
-1. Open the Account tab and tap Sign in.
-2. Enter the email address given in the sign-in fields.
-3. (PENDING, not in the app yet) Tap "Enter the code" and type the code given in the password field.
+Sign in (you do not have to open any email):
+1. Open the Account tab and tap "Sign in".
+2. Under "Email", enter the review address given as the user name. Tap "Email me a sign-in link".
+3. The next screen is "Check your email". Under "Enter the code", type the code given as the password. Tap "Sign in".
+The code is the same every time. To sign in again, start at step 1. If the app says that the code has expired or that there were too many tries, tap "Send a new mail" and type the same code. The review account cannot change its sign-in address.
 
 My nodes: the review account owns one radar node. A push notification arrives when that node goes offline or comes back.
 
@@ -341,12 +347,12 @@ Anomaly alerts: Account tab > Anomaly alerts. Turn on "Alert me about anomalous 
 
 Location in the background: on the same screen, with alerts on and "My location" chosen, turn on "Alert me when the app is closed". It is off by default, and nothing else in the app uses location in the background. On Android a dialog explains it first, and the phone asks only after "Continue". On iPhone the switch asks at once. The phone's position is then also sent to our server while the app is closed, to check for anomalous objects near it. The server keeps the newest position only. It deletes it after 6 hours without an update, when alerts are turned off or moved to a fixed place, at sign-out and with the account. If the phone is offline at sign-out, the 6 hours apply.
 
-Account deletion: Account tab > Delete account.
+Account deletion: Account tab > Delete account. If you sign in again afterwards with the same address and code, you get a new account without a node.
 ```
 
-The labels in quotes are the app's own (this tree `src/features/sky/SkyScreen.tsx:580`, `src/features/alerts/AlertSwitchCard.tsx:62`, `src/features/alerts/WhereFromCard.tsx:182-187`, `src/features/alerts/BackgroundAlertsCard.tsx:54`, `src/features/alerts/useAskFirst.ts:6`). "Enter the code" is not in the app yet: it comes with option 1.
+The labels in quotes are the app's own (this tree `src/app/(tabs)/account.tsx:56`, `src/features/auth/EmailField.tsx:28`, `src/app/sign-in.tsx:310`, `:219`, `:250`, `:256`, `src/features/auth/CodeField.tsx:59`, `src/features/sky/SkyScreen.tsx:580`, `src/features/alerts/AlertSwitchCard.tsx:62`, `src/features/alerts/WhereFromCard.tsx:182-187`, `src/features/alerts/BackgroundAlertsCard.tsx:54`, `src/features/alerts/useAskFirst.ts:6`). A right code opens the Account tab (this tree `src/app/sign-in.tsx:182-184`).
 
-Apple: Sign-in required: username `[JEHAN: review address]`, password `[JEHAN: review code]`. Notes up to 4000 bytes.
+Apple: Sign-in required: username `[JEHAN: review address]`, password `[JEHAN: review code]`. Notes up to 4000 bytes, and the text above is 3108. Apple asks for an authentication code in the notes (5.1), so write the code there too, after step 3.
 Google: App content > Sign-in details > Add new instructions, with the same address and code, and the steps in "Any other instructions".
 
 ## 6. Listing texts
@@ -360,7 +366,7 @@ Both stores:
 - `[JEHAN: privacy policy URL]`. Both stores need it, and both need a link inside the app too (section 8).
 - `[JEHAN: legal entity or developer name]`, as it should appear in the stores and in the privacy policy.
 - `[JEHAN: support contact email]`, e.g. support@example.com.
-- `[JEHAN: review account address and code]` (section 5).
+- `[JEHAN: review account]`: its address and code, a node for it, and someone to put the node back (section 5.2).
 - `[JEHAN: app name]`. Risk: Apple lists "Retina®" as its own trademark for displays (https://www.apple.com/legal/intellectual-property/trademark/appletmlist.html). Apple's rules for third parties say "You may not use or register, in whole or in part, ... any other Apple trademark ... as or as part of a ... product name" (https://www.apple.com/legal/intellectual-property/guidelinesfor3rdparties.html). Guideline 5.2.1 bars third-party marks "without permission". App Review may ask for "Trademark or rights documentation". `store/listing.md` gives two alternative names.
 - `[JEHAN: confirm bundle ID and package name]`. Both are `retina.fm` today (config `app.config.ts:4`). Apple's bundle ID "cannot change after a build is uploaded". Google: "Package names can't be deleted or re-used."
 
@@ -405,3 +411,4 @@ Each item needs a code change, a server setting or a decision before the forms c
 8. The Android build asks for precise location, and Google wants "the minimum scope necessary" (https://support.google.com/googleplay/android-developer/answer/9888170?hl=en). Anomaly alerts can do without it: they reach up to 20 km by default (server now `backend/services/anomaly_alert_config.py:140-144`), and the app never asks for high accuracy (this tree `src/features/alerts/location.ts:15`, `:79`, `src/features/alerts/background/controller.ts:17`). Only the sky view gains from it. `[JEHAN: keep it and file the declaration in 2.6, or ask for approximate location only, which makes near aircraft less exact in the sky view]`
 9. The new features are off until production switches them on. `PUSH_NOTIFICATIONS_ENABLED`, `ANOMALY_ALERTS_ENABLED`, `SKY_AIRCRAFT_ENABLED`, `SKY_SATELLITES_ENABLED`, `SKY_BALLOONS_ENABLED` and `SKY_LAUNCHES_ENABLED` are all 0 in the server's example settings for production (server now `deploy/env.prod.example:47`, `:52`, `:56`, `:60`, `:64`, `:68`). While they are off, Account > Anomaly alerts only says "Anomaly alerts are not switched on for this server." (this tree `src/features/alerts/AlertSettingsScreen.tsx:62-63`), and the sky view has no aircraft, satellites, weather balloons or rocket launches. Fix: switch all six on before the video in 2.6 is made and the forms are sent, and keep them on during the review.
 10. The server change behind section 2.5 is not live yet. Until it is, a deleted account's node names stay stored, the event log and a node's record can name an owner's email address, and expired links wait for the next link to the same address. Fix: merge and deploy server next, with its deletion page, before the forms are sent.
+11. Sign-in codes and the review sign-in are not live yet. The server part is in the server branch `feat/sign-in-codes`, the app part in this branch. With a server that mails no codes, the app shows the link alone and no code field (this tree `src/app/sign-in.tsx:233`, `:236`), so the review notes in 5.3 cannot be followed. Fix: merge and deploy the server branch, release a build of this branch, then do the steps in 5.2, all before the forms are sent.

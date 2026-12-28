@@ -140,6 +140,8 @@ Keep the glyphs within 313 px of the centre, the Android adaptive icon's safe zo
 
 Sign-in is by email. The server mails a link, the link opens the app (`retina://auth/link/<token>` or `https://<app host>/auth/link/<token>`), and the app asks "Sign in as ...?". After the user confirms, the session token is kept in `expo-secure-store` and sent as a bearer token to the API host only. A 401 from the API means the session ended, and the app returns to sign-in.
 
+The mail also has a code, for people who read it on another device. After asking for the mail, the app shows an "Enter the code" field, and a right code signs in the same way as the link. Both expire after 15 minutes, and using either one spends both. A code only works for the request its mail answered, so it has to be typed in the app that asked. The app keeps that request in `expo-secure-store` until someone signs in, for 15 minutes at most, so the code field is still there if the phone closed the app in the meantime. If the server sends no codes, the app shows the link instructions only.
+
 `https` App Links (Android) and Universal Links (iOS) are declared for `preview` and `production` only, from the API host of each. They stay unverified until the server serves `assetlinks.json` and `apple-app-site-association` (`MOBILE_ANDROID_CERT_SHA256`, `MOBILE_APPLE_TEAM_ID`). Until then the `retina://` scheme is the one that works.
 
 The link mailed when the sign-in address is changed opens `src/app/auth/email/[token].tsx`, as `retina://auth/email/<token>` and, on Android `preview` and `production` builds, as an App Link on `/auth/email`. It asks "Use ... to sign in to RETINA?" and changes the address only after a tap. On iOS the `https` form stays in the browser until the server's `apple-app-site-association` lists `/auth/email/*`.
@@ -152,7 +154,7 @@ A development build cannot cold-start from a link, so open the app first. Then s
 adb shell am start -W -a android.intent.action.VIEW -d "retina://auth/link/<token>" retina.fm
 ```
 
-In `development`, the token is in the server's mail log, in the link for the email address that asked to sign in (for example `user@example.com`).
+In `development`, the token is in the server's mail log, in the link for the email address that asked to sign in (for example `user@example.com`). The code is in the same mail.
 
 ### Node claim links
 

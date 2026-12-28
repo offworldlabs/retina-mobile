@@ -1005,10 +1005,20 @@ export interface paths {
          *     Answers 202 identically whether or not a link was minted and queued, and the
          *     caller's response time must not vary with that either. The alternative is
          *     an oracle for which addresses own receivers. So the response goes before
-         *     anything looks at the address: minting the link, which writes nothing for
-         *     an address at its cap, and queueing its mail run after it
-         *     (_mail_sign_in_link). The outbox's worker (services/mail_outbox.py) calls
-         *     the provider, so nothing waits on the provider, slow or down.
+         *     anything looks at the address or touches the database: recording the
+         *     request, minting the link, which writes nothing for an address at its cap,
+         *     and queueing its mail run after it (_mail_sign_in_link). The outbox's worker
+         *     (services/mail_outbox.py) calls the provider, so nothing waits on the
+         *     provider, slow or down.
+         *
+         *     `request` in the answer is a handle for what was asked. Whoever asked keeps
+         *     it and sends it with the code from the mail
+         *     (`POST /api/auth/magic-link/code`), since a code signs in only with the
+         *     request it was mailed for. Asking again, they send it here and are answered
+         *     the same one, so the code they have stays good until a newer one is mailed;
+         *     without one the answer carries a fresh one. That is decided by what was sent
+         *     alone, whether or not a mail follows and past the quota as well, so it is as
+         *     silent about the address as the rest of the answer.
          */
         post: operations["request_magic_link_api_auth_magic_link_post"];
         delete?: never;
@@ -1067,6 +1077,35 @@ export interface paths {
          *     is the `session_token` in the answer, with no cookie set.
          */
         post: operations["consume_magic_link_route_api_auth_magic_link_consume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/magic-link/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign In With Code
+         * @description Sign in with the code from a sign-in mail, typed where the mail was asked for.
+         *
+         *     Send the code with the `request` that `POST /api/auth/magic-link` answered. A
+         *     code works once, for 15 minutes, and only with the request it was mailed for,
+         *     which allows 5 tries. It spends the link in the same mail, and the link
+         *     spends it.
+         *
+         *     Answers as redeeming the link does. The console's session is the auth_token
+         *     cookie. The app's, client "app", is the `session_token` in the answer, with
+         *     no cookie set.
+         */
+        post: operations["sign_in_with_code_api_auth_magic_link_code_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4460,6 +4499,23 @@ export interface components {
             /** Token */
             token: string;
         };
+        /** CodeRefusal */
+        CodeRefusal: {
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "wrong_code" | "expired" | "too_many_tries" | "throttled";
+            /**
+             * Message
+             * @description For the person who typed the code, to show as it is.
+             */
+            message: string;
+        };
+        /** CodeRefused */
+        CodeRefused: {
+            detail: components["schemas"]["CodeRefusal"];
+        };
         /** ConfigResponse */
         ConfigResponse: {
             /** Config Version */
@@ -4887,6 +4943,22 @@ export interface components {
             /** Aircraft */
             aircraft: components["schemas"]["LookupAircraft"][];
         };
+        /**
+         * MagicLinkAccepted
+         * @description What asking for a sign-in mail answers, whoever the address belongs to.
+         */
+        MagicLinkAccepted: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "accepted";
+            /**
+             * Request
+             * @description Names this request. Keep it and send it with the code from the mail to `POST /api/auth/magic-link/code`. It signs nobody in by itself.
+             */
+            request: string;
+        };
         /** MagicLinkConsume */
         MagicLinkConsume: {
             /** Token */
@@ -4913,6 +4985,11 @@ export interface components {
              * @enum {string}
              */
             client: "web" | "app";
+            /**
+             * Request
+             * @description When asking again for the same address, the `request` the earlier ask answered. The code already mailed then stays good until a newer one is mailed.
+             */
+            request?: string | null;
         };
         /** NameEdit */
         NameEdit: {
@@ -5224,9 +5301,28 @@ export interface components {
             /** Mean Motion Ddot */
             MEAN_MOTION_DDOT: number;
         };
+        /** SignInCode */
+        SignInCode: {
+            /**
+             * Request
+             * @description The `request` that asking for the mail answered.
+             */
+            request: string;
+            /**
+             * Code
+             * @description The code from the mail, as typed: case, spaces and dashes do not matter.
+             */
+            code: string;
+            /**
+             * Client
+             * @default web
+             * @enum {string}
+             */
+            client: "web" | "app";
+        };
         /**
          * SignedIn
-         * @description What redeeming a sign-in link answers.
+         * @description What redeeming a sign-in link, or the code mailed with it, answers.
          */
         SignedIn: {
             /** User */
@@ -6662,7 +6758,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MagicLinkAccepted"];
                 };
             };
             /** @description Validation Error */
@@ -6736,6 +6832,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_with_code_api_auth_magic_link_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInCode"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"];
+                };
+            };
+            /** @description `wrong_code`: not the code mailed for this request; it may be typed again. `expired`: the request is unknown or was last asked for over 15 minutes ago, or its code or link was already used. `too_many_tries`: the request has had its 5 tries. The last two need a new mail. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeRefused"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description `throttled`: too many codes sent from this network; see the Retry-After header. It does not count as a try. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CodeRefused"];
                 };
             };
         };

@@ -1,5 +1,6 @@
 /// <reference types="jest" />
 import { apiBaseUrl, resolveApiBaseUrl } from '../../config/env';
+import { consumeSignInCode, requestMagicLink } from '../auth';
 import { createApiClient, setAuthTokenProvider, setSessionEndedHandler } from '../client';
 import { HttpError, TimeoutError, UnauthorizedError } from '../errors';
 import { fetchLeaderboard } from '../leaderboard';
@@ -156,4 +157,30 @@ test('sends every request without cookies, failed and timed-out ones included', 
   const timedOut = client.get('/api/auth/me/sessions', { timeoutMs: 1 });
   await expect(timedOut).rejects.toBeInstanceOf(TimeoutError);
   expect(requests.map((request) => request.credentials)).toEqual(['omit', 'omit', 'omit']);
+});
+
+test('asks for a sign-in mail and spends its code with both in the request bodies only', async () => {
+  const token = 'k3Y_9-abcdefghijklmnopqrstuvwxyzABCDEFGHIJK';
+  const user = { id: 'u1', email: 'owner@example.com', name: null };
+  const { client, requests } = stubbedClient((request) =>
+    request.url.endsWith('/code')
+      ? json({ user, session_token: token })
+      : json({ status: 'accepted', request: 'handle' }, 202),
+  );
+  await expect(requestMagicLink('owner@example.com', null, client)).resolves.toBe('handle');
+  await expect(consumeSignInCode('handle', 'WDJB-MJHT', client)).resolves.toEqual({
+    sessionToken: token,
+    user,
+  });
+  const sent = requests.map(async (request) => [request.url, await request.json()]);
+  expect(await Promise.all(sent)).toEqual([
+    ['http://api.test/api/auth/magic-link', { email: 'owner@example.com', client: 'app' }],
+    [
+      'http://api.test/api/auth/magic-link/code',
+      { request: 'handle', code: 'WDJB-MJHT', client: 'app' },
+    ],
+  ]);
+
+  const older = stubbedClient(() => json({ status: 'accepted' }, 202));
+  await expect(requestMagicLink('owner@example.com', null, older.client)).resolves.toBeNull();
 });
