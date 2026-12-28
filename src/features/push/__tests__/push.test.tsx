@@ -9,7 +9,7 @@ import { createRoot } from 'test-renderer';
 import { queryClient } from '@/api';
 import * as network from '@/api/network';
 import { AuthProvider, useAuth, type Auth } from '@/auth';
-import { clearSession, saveSession } from '@/auth/tokenStore';
+import { clearSession, dropSignOut, saveSession } from '@/auth/tokenStore';
 import { clearMapNote, finishMapFocus, pendingMapFocus, pendingMapNote } from '@/features/map/link';
 
 import { PushProvider, usePush, type Push } from '..';
@@ -36,12 +36,16 @@ jest.mock('expo-notifications', () => ({
   setNotificationChannelAsync: jest.fn(),
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
+  getDevicePushTokenAsync: jest.fn(),
   getExpoPushTokenAsync: jest.fn(),
   getLastNotificationResponse: jest.fn(),
   clearLastNotificationResponse: jest.fn(),
   addNotificationReceivedListener: jest.fn(),
   addNotificationResponseReceivedListener: jest.fn(),
   addPushTokenListener: jest.fn(),
+  setAutoServerRegistrationEnabledAsync: jest.fn(),
+  unregisterForNotificationsAsync: jest.fn(),
+  dismissAllNotificationsAsync: jest.fn(),
 }));
 
 // The phone's position, answered by each test; asking for more than the last known one is a bug.
@@ -73,9 +77,12 @@ const session = {
   token: 'k3Y_9-abcdefghijklmnopqrstuvwxyzABCDEFGHIJK',
   email: 'owner@example.com',
 };
+const nextToken = 'n3XT-abcdefghijklmnopqrstuvwxyzABCDEFGHIJKL';
 const roof = { node_id: 'node-7', node_ref: 'roof-1', status: 'active', location_private: false };
 const os = jest.mocked(Notifications);
 const phone = jest.mocked(Location);
+// Set as the module loads, so read before the first test clears the calls.
+const handler = os.setNotificationHandler.mock.calls[0]![0]!;
 
 type Listener = (event: unknown) => void;
 const listeners = { response: new Set<Listener>(), token: new Set<Listener>() };
@@ -151,7 +158,9 @@ function serve() {
               ? { aircraft: viewFeed }
               : path === '/api/v1/aircraft'
                 ? { aircraft }
-                : null;
+                : path === '/api/auth/magic-link/consume'
+                  ? { session_token: nextToken, user: { id: 'u-1', email: session.email } }
+                  : null;
     return body === null
       ? new Response(null, { status: 204 })
       : new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } });
@@ -227,6 +236,14 @@ async function start(signedIn: boolean) {
   );
 }
 
+/** Signs out a phone that has its push token on the server, whose first logout gets no answer. */
+async function signOutUnheard() {
+  await start(true);
+  await settle(() => tokenPuts().length === 1);
+  outage = 1;
+  await act(() => view.auth.signOut());
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
   sent = [];
@@ -245,6 +262,10 @@ beforeEach(() => {
   os.addNotificationReceivedListener.mockImplementation(listenOn(new Set()));
   os.getLastNotificationResponse.mockReturnValue(null);
   os.getPermissionsAsync.mockResolvedValue(permission('granted'));
+  os.getDevicePushTokenAsync.mockResolvedValue({ type: 'ios', data: 'device-1' });
+  globalThis.expo.modules.ExpoPushTokenManager = {
+    getDevicePushTokenAsync: async () => 'native-1',
+  };
   os.getExpoPushTokenAsync.mockResolvedValue({ type: 'expo', data: 'ExponentPushToken[first]' });
   jest.spyOn(AppState, 'addEventListener').mockImplementation(listenOn(appState));
   serve();
@@ -261,6 +282,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
   queryClient.clear();
   await clearSession();
+  await dropSignOut(session.token);
   mockKeychain.clear();
 });
 
@@ -355,7 +377,10 @@ test('registers the Expo token for the signed-in session, and again when the dev
   });
   await start(true);
   await settle();
-  expect(os.getExpoPushTokenAsync).toHaveBeenCalledWith({ projectId: PROJECT_ID });
+  expect(os.getExpoPushTokenAsync).toHaveBeenCalledWith({
+    projectId: PROJECT_ID,
+    devicePushToken: { type: 'ios', data: 'device-1' },
+  });
   expect(tokenPuts()).toEqual([
     {
       method: 'PUT',
@@ -385,15 +410,88 @@ test('a build without a project id says push is not set up and never asks for a 
   expect(tokenPuts()).toEqual([]);
 });
 
-test('signing out removes the push token with the old session before logging it out', async () => {
+test('signing out clears the notifications shown and logs the old session out', async () => {
   setProjectId(null);
   await start(true);
   await act(() => view.auth.signOut());
   expect(view.auth.state).toEqual({ status: 'signed-out' });
+  expect(os.dismissAllNotificationsAsync).toHaveBeenCalledTimes(1);
   expect(sent.filter((r) => r.method !== 'GET').map((r) => [r.method, r.path, r.auth])).toEqual([
-    ['DELETE', '/api/auth/me/push-token', `Bearer ${session.token}`],
     ['POST', '/api/auth/logout', `Bearer ${session.token}`],
   ]);
+});
+
+test('an iPhone takes no push after a sign-out without an answer, until the next sign-in', async () => {
+  await signOutUnheard();
+  await settle(() => os.unregisterForNotificationsAsync.mock.calls.length === 1);
+  expect(os.setAutoServerRegistrationEnabledAsync.mock.calls).toEqual([[false]]);
+  const [first] = os.setAutoServerRegistrationEnabledAsync.mock.invocationCallOrder;
+  expect(os.unregisterForNotificationsAsync.mock.invocationCallOrder[0]).toBeGreaterThan(first!);
+
+  await act(() => view.auth.signInWithLink('link-1'));
+  await settle(() => tokenPuts().length === 2);
+  expect(os.getExpoPushTokenAsync).toHaveBeenCalledTimes(2);
+  expect(tokenPuts()[1]).toMatchObject({
+    auth: `Bearer ${nextToken}`,
+    body: { token: 'ExponentPushToken[first]', platform: 'ios' },
+  });
+});
+
+test('an iPhone opened offline takes no push after the sign-out, and the next sign-in gets its push', async () => {
+  // iOS gives no device token without a connection, and the library waits on that one request.
+  os.getDevicePushTokenAsync.mockReturnValue(new Promise(() => undefined));
+  await start(true);
+  await settle();
+  expect(os.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
+  outage = 1;
+  await act(() => view.auth.signOut());
+  await settle(() => os.unregisterForNotificationsAsync.mock.calls.length === 1);
+  expect(os.unregisterForNotificationsAsync).toHaveBeenCalledTimes(1);
+
+  await act(() => view.auth.signInWithLink('link-1'));
+  await settle(() => tokenPuts().length === 1);
+  expect(os.getExpoPushTokenAsync.mock.calls).toEqual([
+    [{ projectId: PROJECT_ID, devicePushToken: { type: 'ios', data: 'native-1' } }],
+  ]);
+  expect(tokenPuts()).toMatchObject([{ auth: `Bearer ${nextToken}` }]);
+});
+
+test('a sign-in while an iPhone is being unregistered keeps it registered', async () => {
+  const turnedOff = Promise.withResolvers<void>();
+  os.setAutoServerRegistrationEnabledAsync.mockReturnValueOnce(turnedOff.promise);
+  await signOutUnheard();
+  await settle(() => os.setAutoServerRegistrationEnabledAsync.mock.calls.length === 1);
+  await act(() => view.auth.signInWithLink('link-1'));
+  await settle();
+  expect(os.getExpoPushTokenAsync).toHaveBeenCalledTimes(1);
+  turnedOff.resolve();
+  await settle(() => tokenPuts().length === 2);
+  expect(os.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+  expect(os.getExpoPushTokenAsync).toHaveBeenCalledTimes(2);
+  expect(tokenPuts()[1]).toMatchObject({ auth: `Bearer ${nextToken}` });
+});
+
+test('an Android phone stays registered after a sign-out without an answer', async () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  os.setNotificationChannelAsync.mockResolvedValue(null);
+  await signOutUnheard();
+  await settle();
+  expect(os.setAutoServerRegistrationEnabledAsync).not.toHaveBeenCalled();
+  expect(os.unregisterForNotificationsAsync).not.toHaveBeenCalled();
+});
+
+test('a notification that arrives is shown only while somebody is signed in', async () => {
+  const arrives = () => handler.handleNotification({} as never);
+  const shown = { shouldShowBanner: true, shouldShowList: true, shouldPlaySound: true };
+  await start(true);
+  expect(await arrives()).toEqual({ ...shown, shouldSetBadge: false });
+  await act(() => view.auth.signOut());
+  expect(await arrives()).toEqual({
+    shouldShowBanner: false,
+    shouldShowList: false,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  });
 });
 
 test('a tap opens the page of a node on the account, and My nodes for any other node', async () => {

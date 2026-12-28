@@ -142,6 +142,8 @@ Sign-in is by email. The server mails a link, the link opens the app (`retina://
 
 The mail also has a code, for people who read it on another device. After asking for the mail, the app shows an "Enter the code" field, and a right code signs in the same way as the link. Both expire after 15 minutes, and using either one spends both. A code only works for the request its mail answered, so it has to be typed in the app that asked. The app keeps that request in `expo-secure-store` until someone signs in, for 15 minutes at most, so the code field is still there if the phone closed the app in the meantime. If the server sends no codes, the app shows the link instructions only.
 
+Signing out takes effect on the phone at once, with or without a connection. The app keeps the old session's token in `expo-secure-store`, apart from the current session and only to end it, until the server says that the session is over or, after the 30 days a session can last, gives any answer at all. It sends the sign-out right away, and again when the app starts, when it comes to the front and when the connection returns. A session replaced by a new sign-in is ended the same way.
+
 `https` App Links (Android) and Universal Links (iOS) are declared for `preview` and `production` only, from the API host of each. They stay unverified until the server serves `assetlinks.json` and `apple-app-site-association` (`MOBILE_ANDROID_CERT_SHA256`, `MOBILE_APPLE_TEAM_ID`). Until then the `retina://` scheme is the one that works.
 
 The link mailed when the sign-in address is changed opens `src/app/auth/email/[token].tsx`, as `retina://auth/email/<token>` and, on Android `preview` and `production` builds, as an App Link on `/auth/email`. It asks "Use ... to sign in to RETINA?" and changes the address only after a tap. On iOS the `https` form stays in the browser until the server's `apple-app-site-association` lists `/auth/email/*`.
@@ -175,6 +177,8 @@ Android also needs a Firebase project's `google-services.json`, passed as `GOOGL
 iOS needs an APNs key in the Expo project's credentials. That takes a paid Apple Developer account.
 
 Notifications on Android use two channels, "Node status" (id `node-status`) and "Anomaly alerts" (id `anomaly-alerts`).
+
+Signing out also clears the app's notifications from the phone. If the server has not answered the sign-out at once, an iPhone is unregistered from remote notifications until the next sign-in. On Android they stop when the server has the sign-out.
 
 Location is read in the foreground unless background alerts are turned on.
 The app asks for it when live alerts are turned on, when "Use my current location" is tapped and when the sky view or the passes list opens. The map never asks for it.

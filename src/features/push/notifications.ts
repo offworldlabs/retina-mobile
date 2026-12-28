@@ -2,6 +2,7 @@ import { PermissionStatus } from 'expo';
 import Constants from 'expo-constants';
 import {
   AndroidImportance,
+  dismissAllNotificationsAsync,
   IosAuthorizationStatus,
   setNotificationChannelAsync,
   type Notification,
@@ -124,6 +125,15 @@ export function ensureChannel(): Promise<void> {
     },
   );
   return channel;
+}
+
+/** Takes the notifications already shown off the phone. Never rejects; a failure leaves them. */
+export async function clearShown(): Promise<void> {
+  try {
+    await dismissAllNotificationsAsync();
+  } catch {
+    // Not in this build, or the OS refused.
+  }
 }
 
 /** The node a push from the server is about, or null for any other notification. */

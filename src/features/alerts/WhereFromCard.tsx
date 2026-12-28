@@ -5,6 +5,7 @@ import { Card } from '@/features/account/Card';
 import { Notice } from '@/features/network';
 import { useTheme } from '@/theme';
 
+import { useBackgroundAlertsOn } from './background/useBackgroundAlerts';
 import { ChooseOnMapButton } from './ChooseOnMapButton';
 import { openLocationSettings } from './location';
 import { placeText } from './model';
@@ -74,12 +75,14 @@ function sentText(at: number): string {
 function LiveDetails({ alerts }: { alerts: Alerts }) {
   const { spacing } = useTheme();
   const { view } = alerts;
+  const sharedWhenClosed = useBackgroundAlertsOn();
   if (view.permission === 'denied' || view.permission === 'blocked') return null;
   let state = 'RETINA asks to use your location when you turn alerts on.';
   if (view.permission === 'granted') {
-    state = view.sharing
-      ? 'Your location is shared while the app is open.'
-      : 'Location is allowed. It is used once alerts are on.';
+    const shared = sharedWhenClosed
+      ? 'Your location is shared while the app is open, and also while it is closed.'
+      : 'Your location is shared while the app is open.';
+    state = view.sharing ? shared : 'Location is allowed. It is used once alerts are on.';
   } else if (view.enabled) {
     state = "RETINA hasn't been allowed to use your location yet.";
   }

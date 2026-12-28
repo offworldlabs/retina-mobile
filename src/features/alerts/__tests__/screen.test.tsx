@@ -74,6 +74,7 @@ jest.mock('../background/useBackgroundAlerts', () => ({
     };
     return { ...mockBackground, turnOn };
   },
+  useBackgroundAlertsOn: () => mockBackground.on,
 }));
 jest.mock('@/features/push', () => ({
   usePush: () => ({
@@ -300,6 +301,15 @@ test('with live alerts on and no place saved, the fixed place is chosen only onc
   await press('Use my current location');
   expect(patches).toEqual([{ mode: 'fixed', fixed_location: PLACE }]);
   expect(labelled('A fixed place').props.accessibilityState.selected).toBe(true);
+});
+
+test('with the app-closed switch on, the location is said to be shared while closed too', async () => {
+  mockBackground.on = true;
+  await open({ enabled: true }, 'granted');
+  expect(texts()).toContain(
+    'Your location is shared while the app is open, and also while it is closed.',
+  );
+  expect(texts()).not.toContain('Your location is shared while the app is open.');
 });
 
 test('alerts show as on only once the server has taken the change', async () => {

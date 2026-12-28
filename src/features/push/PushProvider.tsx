@@ -14,11 +14,14 @@ import { AppState, Linking } from 'react-native';
 
 import { OWNER_QUERY_ROOT, queryClient } from '@/api';
 import { useAuth } from '@/auth';
+import { subscribeSignOuts } from '@/auth/signOuts';
+import { restoreSession } from '@/auth/tokenStore';
 import { clearMapNote, requestMapFocus, requestMapNote } from '@/features/map/link';
 
 import {
   alertTargetOf,
   CHECKING,
+  clearShown,
   easProjectId,
   ensureChannel,
   loadRefused,
@@ -33,15 +36,20 @@ import { alertFocusOf, nodeHref, OBJECT_GONE_NOTE } from './routing';
 import type { Push, PushPermission } from './types';
 
 // Shown in the foreground too: a node going offline or an anomalous object nearby is news while
-// the app is open. Android shows no heads-up banner for a notification that plays no sound.
+// the app is open. Android shows no heads-up banner for a notification that plays no sound. Nothing
+// is shown while nobody is signed in, as every notification is for an account; one that arrives
+// while the app starts waits for the stored session.
 try {
   Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: true,
-      shouldSetBadge: false,
-    }),
+    handleNotification: async () => {
+      const signedIn = (await restoreSession()) !== null;
+      return {
+        shouldShowBanner: signedIn,
+        shouldShowList: signedIn,
+        shouldPlaySound: signedIn,
+        shouldSetBadge: false,
+      };
+    },
   });
 } catch {
   // Runs while the app's root loads, so it must not stop the app: without it, a foreground
@@ -163,6 +171,13 @@ export function PushProvider({ children }: { children: ReactNode }) {
           void queryClient.invalidateQueries({ queryKey: OWNER_QUERY_ROOT });
         }
       }),
+      // The notifications already shown are for the account that has just left.
+      {
+        remove: subscribeSignOuts((event) => {
+          if (event === 'signed-out') void clearShown();
+          else tokens?.unregister();
+        }),
+      },
       ...(tokens
         ? [
             Notifications.addPushTokenListener(({ data }) => {
