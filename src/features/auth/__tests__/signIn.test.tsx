@@ -1,6 +1,6 @@
 /// <reference types="jest" />
 import { act, createElement } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, TextInput } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { createRoot } from 'test-renderer';
 
@@ -21,9 +21,11 @@ jest.mock('expo-constants', () => ({
   },
 }));
 const mockKeychain = new Map<string, string>();
+let mockUnlocked = Promise.resolve();
+let unlock = () => {};
 jest.mock('expo-secure-store', () => ({
   AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
-  getItemAsync: async (key: string) => mockKeychain.get(key) ?? null,
+  getItemAsync: (key: string) => mockUnlocked.then(() => mockKeychain.get(key) ?? null),
   setItemAsync: async (key: string, value: string) => void mockKeychain.set(key, value),
   deleteItemAsync: async (key: string) => void mockKeychain.delete(key),
 }));
@@ -68,8 +70,13 @@ const labelled = (label: string) =>
   root!.container.queryAll((node) => node.props.accessibilityLabel === label)[0];
 const field = () => labelled('Enter the code');
 const texts = () => JSON.stringify(root!.container.toJSON());
-const type = (label: string, text: string) =>
-  act(async () => labelled(label).props.onChangeText(text));
+/** Makes the text of a field `text`, with the caret left at `caret`. */
+const type = (label: string, text: string, caret = text.length) =>
+  act(async () => {
+    const { onChange, onChangeText } = labelled(label).props;
+    onChange?.({ nativeEvent: { text, selection: { start: caret, end: caret } } });
+    onChangeText?.(text);
+  });
 const press = async (label: string) => {
   await act(async () => labelled(label).props.onClick({ nativeEvent: {} }));
   await settle();
@@ -99,6 +106,7 @@ beforeEach(() => {
   });
 });
 afterEach(async () => {
+  unlock();
   await close();
   jest.restoreAllMocks();
   mockRouter.dismissTo.mockClear();
@@ -202,6 +210,48 @@ test('the step with the code comes back after a restart, until another email is 
   expect(labelled('Email').props.value).toBe('owner@example.com');
   await open();
   expect(labelled('Email')).toBeDefined();
+});
+
+test('the form is there at once, and what is done on it wins over the mail from before', async () => {
+  await open();
+  await ask();
+  const openLocked = async (params?: Record<string, string>) => {
+    mockUnlocked = new Promise((resolve) => (unlock = resolve));
+    await open(params);
+    expect(labelled('Email').props.autoFocus).toBe(true);
+  };
+  await openLocked();
+  await act(async () => unlock());
+  expect(texts()).toContain('a code to owner@example.com');
+
+  // A letter typed when the store has answered, but the screen has not drawn that yet.
+  await openLocked();
+  await act(async () => {
+    unlock();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    labelled('Email').props.onChangeText('other@example.com');
+  });
+  expect(labelled('Email').props.value).toBe('other@example.com');
+
+  await openLocked({ email: 'owner@example.com' });
+  await press('Email me a sign-in link');
+  await act(async () => unlock());
+  await signIn('WDJB-MJHT');
+  expect(sent.at(-1)![1]).toMatchObject({ request: 'handle-2' });
+});
+
+test('deleting back over the dash takes the letter before it', async () => {
+  const setSelection = jest.fn();
+  Object.assign(TextInput.prototype, { setSelection });
+  await open();
+  await ask();
+  await type('Enter the code', 'WDJB-MJHT');
+  await type('Enter the code', 'WDJBMJHT', 4);
+  expect(field().props.value).toBe('WDJM-JHT');
+  expect(setSelection.mock.calls).toEqual([[3, 3]]);
+  // The same letters pasted over the whole code are no deletion.
+  await type('Enter the code', 'WDJMJHT');
+  expect(field().props.value).toBe('WDJM-JHT');
 });
 
 test('a server without codes gets the link alone', async () => {

@@ -9,6 +9,7 @@ import {
   restoreSignInRequest,
   SIGN_IN_REQUEST_MS,
   useAuth,
+  type SignInRequest,
 } from '@/auth';
 import { Button, ThemedText } from '@/components';
 import { releasedNodesMessage } from '@/features/account/model';
@@ -50,9 +51,11 @@ export default function SignInScreen() {
   const [attempted, setAttempted] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  // The mail asked for before the app was last closed is looked up first, unless another screen
-  // sent the person here to start over.
+  // The mail asked for before the app was last closed is looked up, unless another screen sent the
+  // person here to start over. The form is there meanwhile: Android can lose the keyboard of a
+  // field that takes the focus once the screen is already sliding in.
   const [restoring, setRestoring] = useState(!reason);
+  const [kept, setKept] = useState<SignInRequest | null>(null);
   const [sent, setSent] = useState<SentMail | null>(null);
   const [resendNote, setResendNote] = useState<ResendNote | null>(null);
   const [code, setCode] = useState('');
@@ -65,12 +68,22 @@ export default function SignInScreen() {
 
   /** Goes to the step for `mail`, or back to the form for null, with nothing typed or said yet. */
   const showMail = (mail: SentMail | null) => {
+    setRestoring(false);
     setSent(mail);
     setCode('');
     setCodeError(null);
     setCodeOver(null);
     setResendNote(null);
   };
+
+  // Typing or asking for a mail first has ended the look-up, and what it finds changes nothing.
+  if (kept) {
+    setKept(null);
+    if (restoring && (!suggested || sameEmail(kept.email, suggested))) {
+      setEmail(kept.email);
+      showMail(kept);
+    }
+  }
 
   // A new address handed over while this screen is open starts the form over with it.
   if (suggested !== prefilled) {
@@ -97,13 +110,8 @@ export default function SignInScreen() {
   useEffect(() => {
     if (!restoring) return;
     let active = true;
-    void restoreSignInRequest().then((kept) => {
-      if (!active) return;
-      if (kept && (!suggested || sameEmail(kept.email, suggested))) {
-        setEmail(kept.email);
-        setSent(kept);
-      }
-      setRestoring(false);
+    void restoreSignInRequest().then((request) => {
+      if (active) setKept(request);
     });
     return () => {
       active = false;
@@ -124,6 +132,7 @@ export default function SignInScreen() {
 
   const submit = async () => {
     if (inFlight.current) return;
+    setRestoring(false);
     setAttempted(true);
     const address = email.trim();
     if (!isValidEmail(address)) return;
@@ -191,9 +200,6 @@ export default function SignInScreen() {
   const isOther = (address: string) =>
     signedInAs !== null && address !== '' && !sameEmail(signedInAs, address);
   const otherAccount = isOther(suggested) || (sent?.request ? isOther(sent.email) : false);
-
-  // Neither step yet, for the moment the store takes to answer.
-  if (restoring) return <AuthScreen>{null}</AuthScreen>;
 
   if (signedInAs !== null && !otherAccount && !signingIn) {
     return (
@@ -291,6 +297,7 @@ export default function SignInScreen() {
       <EmailField
         value={email}
         onChangeText={(text) => {
+          setRestoring(false);
           setEmail(text);
           setSendError(null);
         }}
