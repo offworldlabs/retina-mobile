@@ -1,5 +1,6 @@
 /// <reference types="jest" />
 import { act, createElement } from 'react';
+import type { AppStateStatus } from 'react-native';
 import { createRoot } from 'test-renderer';
 
 import { queryClient } from '@/api';
@@ -168,4 +169,189 @@ test('a link and a code sign in alike: new session, empty cache, no request, old
     await act(async () => root.unmount());
   }
   server.mockRestore();
+});
+
+const kept = () => JSON.parse(mockKeychain.get('retina.sign-outs') ?? 'null');
+
+// A new app run with the provider in it, on a phone in front of its user, and the bearers of the
+// logouts it sends. `answer` is the status the server gives them, 0 for none at all.
+async function openApp(answer: number, isConnected = true) {
+  const app = { answer, logouts: [] as (string | null)[], auth: {} as Auth };
+  let react!: typeof import('react');
+  let renderer!: typeof import('test-renderer');
+  let provider!: typeof import('../AuthProvider');
+  let appState!: typeof import('react-native').AppState;
+  let network!: typeof import('expo-network');
+  jest.isolateModules(() => {
+    react = jest.requireActual('react');
+    renderer = jest.requireActual('test-renderer');
+    appState = jest.requireActual('react-native').AppState;
+    network = jest.requireActual('expo-network');
+    jest.spyOn(network, 'addNetworkStateListener');
+    jest.spyOn(network, 'getNetworkStateAsync').mockResolvedValue({ isConnected });
+    provider = jest.requireActual('../AuthProvider');
+  });
+  const listeners = new Set<(status: AppStateStatus) => void>();
+  jest.spyOn(appState, 'addEventListener').mockImplementation((_type, listener) => {
+    listeners.add(listener);
+    return { remove: () => void listeners.delete(listener) };
+  });
+  Object.assign(appState, { currentState: 'active' });
+  jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const { url, headers } = input as Request;
+    if (!url.endsWith('/logout')) {
+      const user = { id: 'u1', email: 'owner@example.com' };
+      const body = url.endsWith('/me') ? user : { user, session_token: 'n'.repeat(43) };
+      return new Response(JSON.stringify(body));
+    }
+    app.logouts.push(headers.get('Authorization'));
+    if (app.answer === 0) throw new TypeError('Network request failed');
+    return new Response('{}', { status: app.answer });
+  });
+  const Probe = () => {
+    app.auth = provider.useAuth();
+    return null;
+  };
+  const during = (work: () => unknown, ms = 0) =>
+    react.act(async () => {
+      await work();
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  const root = renderer.createRoot();
+  const { createElement: element } = react;
+  await during(() => root.render(element(provider.AuthProvider, null, element(Probe))));
+  return Object.assign(app, {
+    during,
+    wait: (ms: number) => during(() => {}, ms),
+    show: (currentState: AppStateStatus) =>
+      during(() => {
+        Object.assign(appState, { currentState });
+        listeners.forEach((listener) => listener(currentState));
+      }),
+    connect: (connected: boolean) =>
+      during(() => {
+        const calls = jest.mocked(network.addNetworkStateListener).mock.calls;
+        calls.forEach(([listener]) => listener({ isConnected: connected }));
+      }),
+    close: () => react.act(async () => root.unmount()),
+  });
+}
+
+describe('a sign-out the server has not had', () => {
+  const now = Date.parse('2026-01-01T00:00:00Z');
+  const bearer = 'Bearer k3Y_9-abcdefghijklmnopqrstuvwxyzABCDEFGHIJK';
+  const entry = { token: session.token, until: Date.parse('2026-01-31T00:00:00Z') };
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now });
+    mockKeychain.clear();
+    mockKeychain.set('retina.session', JSON.stringify(session));
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+
+  test('is kept over a restart and sent at the start, at the front and once online', async () => {
+    const before = await openApp(200, false);
+    await before.during(() => before.auth.signOut());
+    expect(before.auth.state).toEqual({ status: 'signed-out' });
+    expect(before.logouts).toEqual([]);
+    expect(mockKeychain.has('retina.session')).toBe(false);
+    expect(kept()).toEqual([entry]);
+    await before.close();
+
+    const app = await openApp(0);
+    expect(app.logouts).toEqual([bearer]);
+    await app.show('background');
+    await app.show('active');
+    expect(app.logouts).toEqual([bearer, bearer]);
+    await app.connect(false);
+    app.answer = 200;
+    await app.connect(true);
+    expect(app.logouts).toEqual([bearer, bearer, bearer]);
+    expect(kept()).toBeNull();
+    await app.show('active');
+    expect(app.logouts).toHaveLength(3);
+    await app.close();
+  });
+
+  test('is dropped on a 401, and after 30 days on any answer but not without one', async () => {
+    const ended = await openApp(401);
+    await ended.during(() => ended.auth.signOut());
+    expect(kept()).toBeNull();
+    await ended.show('active');
+    expect(ended.logouts).toEqual([bearer]);
+    await ended.close();
+
+    const ahead = { ...entry, until: Date.parse('2027-01-01T00:00:00Z') };
+    mockKeychain.set('retina.sign-outs', JSON.stringify([{ token: 'short', until: 1 }, ahead]));
+    const app = await openApp(503);
+    expect(app.logouts).toEqual([bearer]);
+    expect(kept()).toEqual([entry]);
+    jest.setSystemTime(Date.parse('2026-01-31T00:00:00Z'));
+    app.answer = 0;
+    await app.show('active');
+    expect(app.logouts).toEqual([bearer, bearer]);
+    expect(kept()).toEqual([entry]);
+    app.answer = 503;
+    await app.show('active');
+    expect(kept()).toBeNull();
+    await app.show('active');
+    await app.wait(10_000);
+    expect(app.logouts).toEqual([bearer, bearer, bearer]);
+    await app.close();
+  });
+
+  test('is tried again 10, 30 and 90 s apart while the app is in front', async () => {
+    const app = await openApp(503);
+    await app.during(() => app.auth.signOut());
+    const tries = [app.logouts.length];
+    for (const ms of [9_999, 1, 29_999, 1, 89_999, 1, 3_600_000]) {
+      await app.wait(ms);
+      tries.push(app.logouts.length);
+    }
+    expect(tries).toEqual([1, 1, 2, 2, 3, 3, 4, 4]);
+    await app.show('active');
+    await app.wait(10_000);
+    expect(app.logouts).toHaveLength(6);
+    await app.show('background');
+    await app.wait(3_600_000);
+    expect(app.logouts).toHaveLength(6);
+    await app.close();
+  });
+
+  test('is kept for a replaced session too, and never touches the new one', async () => {
+    const app = await openApp(503);
+    await app.during(() => app.auth.signInWithLink('link'));
+    expect(app.logouts).toEqual([bearer]);
+    expect(kept()).toEqual([entry]);
+    app.answer = 401;
+    await app.show('active');
+    expect(app.logouts).toEqual([bearer, bearer]);
+    expect(kept()).toBeNull();
+    expect(app.auth.state).toEqual({ status: 'signed-in', email: 'owner@example.com' });
+    expect(JSON.parse(mockKeychain.get('retina.session')!).token).toBe('n'.repeat(43));
+    await app.close();
+  });
+
+  test('keeps its session from coming back at the next start', async () => {
+    mockKeychain.set('retina.sign-outs', JSON.stringify([entry]));
+    const app = await openApp(503);
+    expect(app.auth.state).toEqual({ status: 'signed-out' });
+    expect(mockKeychain.has('retina.session')).toBe(false);
+    await app.close();
+  });
+
+  test('is sent from memory when the store takes no writes', async () => {
+    const app = await openApp(200);
+    jest.spyOn(mockKeychain, 'set').mockImplementation(() => {
+      throw new Error('locked');
+    });
+    await app.during(() => expect(app.auth.signOut()).resolves.toBeUndefined());
+    expect(app.auth.state).toEqual({ status: 'signed-out' });
+    expect(mockKeychain.has('retina.session')).toBe(false);
+    expect(app.logouts).toEqual([bearer]);
+    await app.close();
+  });
 });

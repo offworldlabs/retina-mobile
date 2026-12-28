@@ -68,19 +68,6 @@ export async function registerPushToken(
   await client.put(PUSH_TOKEN_PATH, { body: { token, platform } });
 }
 
-/**
- * Removes `sessionToken`'s push token on the server. The header is set here, as logout does,
- * so this works once the app has forgotten the session. Nothing to remove is not an error.
- */
-export async function unregisterPushToken(
-  sessionToken: string,
-  client: ApiClient = api,
-): Promise<void> {
-  await client.delete(PUSH_TOKEN_PATH, {
-    headers: { Authorization: `Bearer ${sessionToken}` },
-  });
-}
-
 /** The signed-in account's notification settings. */
 export async function fetchNotificationSettings(
   signal?: AbortSignal,

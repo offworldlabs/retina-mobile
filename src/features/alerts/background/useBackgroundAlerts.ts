@@ -51,6 +51,11 @@ export interface BackgroundAlerts {
 
 const UNAVAILABLE: readonly StartRefusal[] = ['signed-out', 'not-live', 'location-refused'];
 
+/** Whether the location is also sent while the app is closed, for what else the screen says. */
+export function useBackgroundAlertsOn(): boolean {
+  return useSyncExternalStore(subscribeBackgroundAlerts, () => backgroundAlertsSnapshot().on);
+}
+
 /**
  * The switch for anomaly alerts while the app is closed, for the alert settings screen with its
  * `view`. Read when the screen opens and each time the app comes back, as the permission can

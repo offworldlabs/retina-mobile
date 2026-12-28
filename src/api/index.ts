@@ -116,7 +116,6 @@ export {
   notificationSettingsQuery,
   registerPushToken,
   setNodeMuted,
-  unregisterPushToken,
   updateNotificationSettings,
   type NodeNotifications,
   type NotificationSettings,

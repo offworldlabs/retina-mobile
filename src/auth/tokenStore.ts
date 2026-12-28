@@ -21,8 +21,23 @@ export interface SignInRequest {
 /** How long a mailed link and code work (MAGIC_LINK_EXPIRY_S in the server's core/auth.py). */
 export const SIGN_IN_REQUEST_MS = 15 * 60_000;
 
+/** A session signed out here that the server may still hold open. Its token only ends it. */
+export interface SignOut {
+  token: string;
+  /**
+   * When the session is over on the server by itself, in epoch ms. Only the phone's clock can say
+   * that it has passed, and that clock may be wrong, so the sign-out is sent even then.
+   */
+  until: number;
+}
+
+// The longest a session lives on the server (ABSOLUTE_LIFETIME in its core/sessions.py).
+const SESSION_MS = 30 * 24 * 60 * 60_000;
+const MAX_SIGN_OUTS = 10;
+
 const KEY = 'retina.session';
 const REQUEST_KEY = 'retina.sign-in-request';
+const SIGN_OUTS_KEY = 'retina.sign-outs';
 // Readable after the first unlock, so later background work can use it, and never carried to
 // another device by a backup.
 const OPTIONS: SecureStore.SecureStoreOptions = {
@@ -36,6 +51,11 @@ let current: StoredSession | null = null;
 let generation = 0;
 let restored: Promise<void> | null = null;
 let writes: Promise<void> = Promise.resolve();
+// Oldest first.
+let signOuts: SignOut[] = [];
+// Whether the stored list is in `signOuts` too, and whether `signOuts` holds what the store does not.
+let signOutsRead = false;
+let signOutsUnsaved = false;
 
 /** Whether `value` has the shape of a session token the server issues. */
 export function isSessionToken(value: unknown): value is string {
@@ -64,15 +84,69 @@ function parse(raw: string): StoredSession | null {
   }
 }
 
+function parseSignOuts(raw: string): SignOut[] {
+  try {
+    const list: unknown = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    // Further ahead means the phone's clock was set back since.
+    const latest = Date.now() + SESSION_MS;
+    return list.flatMap((entry: Partial<Record<keyof SignOut, unknown>> | null) => {
+      const { token, until } = entry ?? {};
+      return isSessionToken(token) && typeof until === 'number' && Number.isFinite(until)
+        ? [{ token, until: Math.min(until, latest) }]
+        : [];
+    });
+  } catch {
+    return [];
+  }
+}
+
+// `added` after `kept`, each session once; past the limit the oldest go.
+function joined(kept: SignOut[], added: SignOut[]): SignOut[] {
+  const tokens = added.map(({ token }) => token);
+  return [...kept.filter(({ token }) => !tokens.includes(token)), ...added].slice(-MAX_SIGN_OUTS);
+}
+
+// Resolves whether the stored list is known. A read that throws (keychain locked) says nothing
+// about it, so the next caller reads again. Only inside `serial`, as the write below.
+async function readSignOuts(): Promise<boolean> {
+  if (signOutsRead) return true;
+  const raw = await SecureStore.getItemAsync(SIGN_OUTS_KEY, OPTIONS).catch(() => undefined);
+  if (raw === undefined) return false;
+  signOutsRead = true;
+  if (raw !== null) {
+    signOuts = joined(parseSignOuts(raw), signOuts);
+    // What was dropped or brought down while reading is stored that way as well.
+    if (JSON.stringify(signOuts) !== raw) signOutsUnsaved = true;
+  }
+  return true;
+}
+
+// Stores the list as it is in memory when the write's turn comes, so a slower one never brings
+// back what has been dropped. Never rejects: a list that could not be stored stays in memory, and
+// is stored with the next change or run.
+async function writeSignOuts(): Promise<void> {
+  if (!signOutsUnsaved || !(await readSignOuts())) return;
+  signOutsUnsaved = false;
+  try {
+    if (signOuts.length === 0) await SecureStore.deleteItemAsync(SIGN_OUTS_KEY, OPTIONS);
+    else await SecureStore.setItemAsync(SIGN_OUTS_KEY, JSON.stringify(signOuts), OPTIONS);
+  } catch {
+    signOutsUnsaved = true;
+  }
+}
+
 async function load(): Promise<void> {
   const before = generation;
   // Undefined when the read throws, which can be passing (keychain locked before the first unlock):
   // no session for this run, but the stored one stays for the next.
   const raw = await SecureStore.getItemAsync(KEY, OPTIONS).catch(() => undefined);
+  await readSignOuts();
   // A save or clear made meanwhile wins; its own write is queued behind this.
   if (generation !== before || raw === undefined || raw === null) return;
   const session = parse(raw);
-  if (session) {
+  // One on the list was signed out just before the app closed, between the two writes of it.
+  if (session && !signOuts.some(({ token }) => token === session.token)) {
     current = session;
     return;
   }
@@ -97,14 +171,58 @@ export function saveSession(session: StoredSession): Promise<void> {
   current = { token: session.token, email: session.email };
   generation += 1;
   const value = JSON.stringify(current);
-  return serial(() => SecureStore.setItemAsync(KEY, value, OPTIONS));
+  return serial(async () => {
+    // The sign-outs first: an app closed between the two writes finds the old session listed.
+    await writeSignOuts();
+    await SecureStore.setItemAsync(KEY, value, OPTIONS);
+  });
 }
 
 /** Forgets the session: in memory at once, then in SecureStore. */
 export function clearSession(): Promise<void> {
   current = null;
   generation += 1;
-  return serial(() => SecureStore.deleteItemAsync(KEY, OPTIONS));
+  return serial(async () => {
+    await writeSignOuts();
+    await SecureStore.deleteItemAsync(KEY, OPTIONS);
+  });
+}
+
+function keepSignOut(): void {
+  if (!current) return;
+  signOuts = joined(signOuts, [{ token: current.token, until: Date.now() + SESSION_MS }]);
+  signOutsUnsaved = true;
+}
+
+/** saveSession, with the sign-out of the session it replaces kept until the server has it. */
+export function replaceSession(session: StoredSession): Promise<void> {
+  if (current?.token !== session.token) keepSignOut();
+  return saveSession(session);
+}
+
+/** clearSession, with the sign-out kept until the server has it. */
+export function signOutSession(): Promise<void> {
+  keepSignOut();
+  return clearSession();
+}
+
+/**
+ * The sessions signed out here that the server may still hold open, for their logout and nothing
+ * else, those past `until` included. Reads or stores the list first where that has failed so far.
+ * Never rejects.
+ */
+export async function keptSignOuts(): Promise<SignOut[]> {
+  await restoreSession();
+  if (!signOutsRead) await serial(readSignOuts);
+  if (signOutsUnsaved) await serial(writeSignOuts);
+  return signOuts;
+}
+
+/** Takes a finished sign-out off the list: in memory at once, then stored. Never rejects. */
+export function dropSignOut(token: string): Promise<void> {
+  signOuts = signOuts.filter((entry) => entry.token !== token);
+  signOutsUnsaved = true;
+  return serial(writeSignOuts);
 }
 
 function parseRequest(raw: string): SignInRequest | null {

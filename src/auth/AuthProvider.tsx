@@ -16,21 +16,22 @@ import {
   consumeSignInCode,
   deleteMyAccount,
   fetchMe,
-  logout,
   meQuery,
   queryClient,
   setAuthTokenProvider,
   setSessionEndedHandler,
-  unregisterPushToken,
   type OpenedSession,
 } from '@/api';
 
+import { sendSignOuts, tellSignedOut, watchSignOuts } from './signOuts';
 import {
   clearSession,
   currentSession,
   forgetSignInRequest,
+  replaceSession,
   restoreSession,
   saveSession,
+  signOutSession,
   type StoredSession,
 } from './tokenStore';
 
@@ -43,7 +44,8 @@ export interface Auth {
   state: AuthState;
   /**
    * Consumes a mailed link as the app. On success: session saved, query cache cleared, state
-   * signed-in, and any previous session (another account) logged out best effort afterwards.
+   * signed-in, and any previous session (another account) logged out on the server afterwards,
+   * kept and sent again as in signOut.
    * Rejects with the ApiError (HttpError 400 = link used or expired; others as thrown) and then
    * leaves the current session untouched.
    */
@@ -55,9 +57,10 @@ export interface Auth {
    */
   signInWithCode(request: string, code: string): Promise<{ email: string }>;
   /**
-   * Forgets the session locally at once (store, state, query cache), then removes this device's
-   * push token and logs the session out on the server with the old token, best effort. Never
-   * rejects.
+   * Forgets the session locally at once (store, state, query cache), then logs it out on the
+   * server with the old token, which takes this device's push token off it too. A logout that did
+   * not get through is kept on the phone, over restarts as well, and sent again until the server
+   * has it (see signOuts.ts). Resolves after the first try; never rejects.
    */
   signOut(): Promise<void>;
   /**
@@ -222,16 +225,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [refreshEmail, sync]);
 
+  useEffect(watchSignOuts, []);
+
   const adopt = useCallback(
     async ({ sessionToken, user }: OpenedSession) => {
       // A session restored after the link or code was spent is still the one being replaced.
       await restoreSession();
       const previous = currentSession();
-      void saveSession({ token: sessionToken, email: user.email }).catch(ignore);
+      const saved = replaceSession({ token: sessionToken, email: user.email }).catch(ignore);
       void forgetSignInRequest();
       queryClient.clear();
       sync();
-      if (previous && previous.token !== sessionToken) void logout(previous.token).catch(ignore);
+      if (previous && previous.token !== sessionToken) void saved.then(sendSignOuts);
       return { email: user.email };
     },
     [sync],
@@ -249,15 +254,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     const session = currentSession();
-    const cleared = clearSession().catch(ignore);
+    const cleared = signOutSession().catch(ignore);
     sync();
     queryClient.clear();
-    if (session) {
-      // Before the logout, which ends the session this call is signed with.
-      await unregisterPushToken(session.token).catch(ignore);
-      await logout(session.token).catch(ignore);
-    }
+    if (session) tellSignedOut();
     await cleared;
+    if (session) await sendSignOuts();
   }, [sync]);
 
   const confirmEmailChange = useCallback(

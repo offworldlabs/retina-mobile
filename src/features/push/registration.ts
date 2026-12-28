@@ -1,8 +1,9 @@
+import { requireNativeModule } from 'expo';
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 
 import { registerPushToken } from '@/api';
-import { currentSession } from '@/auth/tokenStore';
+import { currentSession, restoreSession } from '@/auth/tokenStore';
 
 import { ensureChannel } from './notifications';
 
@@ -15,6 +16,12 @@ export interface TokenRegistrar {
   sync(): void;
   /** The device token the OS reports; a new one means asking for the Expo token again. */
   tokenChanged(deviceToken: string): void;
+  /**
+   * Stops an iPhone taking push while nobody is signed in, for a sign-out the server has not heard
+   * of yet; the next session's token turns push on again. Does nothing on Android, whose own call
+   * needs the network too. Never rejects: a failure is tried again on the next call.
+   */
+  unregister(): void;
   /** No call reaches the server after this. */
   stop(): void;
 }
@@ -27,9 +34,40 @@ export function createTokenRegistrar(projectId: string, allowed: () => boolean):
   // Keyed by the session token, not the account: signing in again through a link opens a new
   // session and logs the old one out, which drops the old row on the server.
   let registered: { session: string; token: string } | null = null;
+  // Whether an unregister() waits for its turn, and whether the phone is unregistered already.
+  let leaving = false;
+  let unregistered = false;
+  // Whether the library may hold a request for the device token that is never answered, and what
+  // ends the wait for the one being asked for.
+  let unanswered = false;
+  let giveUp: (() => void) | null = null;
   let running = false;
   let again = false;
   let stopped = false;
+
+  // iOS answers only once it reaches Apple, and never for a phone unregistered meanwhile. The
+  // library hands its one open request to all who ask, so once that one may stay unanswered, the
+  // native module is asked instead: it drops the open request and registers the phone again.
+  const askDeviceToken = async (): Promise<Notifications.DevicePushToken> => {
+    const asked = unanswered
+      ? requireNativeModule<{ getDevicePushTokenAsync(): Promise<string> }>('ExpoPushTokenManager')
+          .getDevicePushTokenAsync()
+          .then((data) => ({ type: 'ios' as const, data }))
+      : Notifications.getDevicePushTokenAsync();
+    const givenUp = new Promise<never>((_, reject) => {
+      giveUp = () => {
+        unanswered = true;
+        reject(new Error('Signed out'));
+      };
+    });
+    try {
+      const token = await Promise.race([asked, givenUp]);
+      unanswered = false;
+      return token;
+    } finally {
+      giveUp = null;
+    }
+  };
 
   const attempt = async () => {
     const session = currentSession()?.token;
@@ -41,7 +79,13 @@ export function createTokenRegistrar(projectId: string, allowed: () => boolean):
     let token = expoToken;
     if (token === null) {
       const run = tokenRun;
-      const { data } = await Notifications.getExpoPushTokenAsync({ projectId });
+      // Asking registers the phone again, even when no answer comes.
+      unregistered = false;
+      // Asked for by itself on an iPhone, as only this wait can be given up: the request below turns
+      // the automatic registration on when it ends, which must not come after leave() turned it off.
+      const device = Platform.OS === 'ios' ? { devicePushToken: await askDeviceToken() } : {};
+      if (!current()) return;
+      const { data } = await Notifications.getExpoPushTokenAsync({ projectId, ...device });
       // The device token changed meanwhile: this answer may be stale, and the next attempt asks.
       if (run !== tokenRun) return;
       token = expoToken = data;
@@ -52,7 +96,29 @@ export function createTokenRegistrar(projectId: string, allowed: () => boolean):
     registered = { session, token };
   };
 
-  // One attempt at a time; a call meanwhile runs one more after it, with what is current then.
+  const leave = async () => {
+    // Until the stored session is read, nobody seems to be signed in.
+    await restoreSession();
+    // Checked before each call: whoever signs in meanwhile keeps the phone registered.
+    const vacant = () => !stopped && currentSession() === null;
+    if (unregistered || !vacant()) return;
+    // The next session asks for its token anew, which undoes both calls below.
+    expoToken = null;
+    let done = true;
+    try {
+      // First, as while this is on the library registers the phone again at every start.
+      await Notifications.setAutoServerRegistrationEnabledAsync(false);
+    } catch {
+      done = false;
+    }
+    if (!vacant()) return;
+    unanswered = true;
+    await Notifications.unregisterForNotificationsAsync();
+    unregistered = done;
+  };
+
+  // One attempt at a time; a call meanwhile runs one more after it, with what is current then. The
+  // unregistering takes its turn here too, so it never lands between a session's token and its PUT.
   const sync = () => {
     if (stopped) return;
     if (running) {
@@ -64,6 +130,10 @@ export function createTokenRegistrar(projectId: string, allowed: () => boolean):
       do {
         again = false;
         try {
+          if (leaving) {
+            leaving = false;
+            await leave().catch(() => undefined);
+          }
           await attempt();
         } catch {
           // Offline, a 5xx or Expo's token service failing: the next foreground tries again.
@@ -83,6 +153,14 @@ export function createTokenRegistrar(projectId: string, allowed: () => boolean):
       if (known === null || known === device) return;
       expoToken = null;
       tokenRun += 1;
+      sync();
+    },
+    unregister() {
+      if (Platform.OS !== 'ios') return;
+      leaving = true;
+      // The wait for a device token nobody needs any more would hold up its turn for as long as the
+      // phone is offline. Whoever is signed in still needs it.
+      if (currentSession() === null) giveUp?.();
       sync();
     },
     stop() {
