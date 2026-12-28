@@ -59,7 +59,7 @@ export default function AccountScreen() {
   }
 
   const confirmSignOut = () =>
-    Alert.alert('Sign out?', "You'll need a new email link to sign in again.", [
+    Alert.alert('Sign out?', "You'll need a link or a code from a new email to sign in again.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
     ]);

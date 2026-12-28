@@ -90,7 +90,7 @@ export function SessionsSection({ email }: { email: string }) {
   const confirmSignOutOthers = () =>
     Alert.alert(
       'Sign out everywhere else?',
-      'Every other device will need a new email link to sign in again.',
+      'Every other device will need a link or a code from a new email to sign in again.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Sign out', style: 'destructive', onPress: () => void signOutOthers() },
