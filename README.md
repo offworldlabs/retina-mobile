@@ -52,6 +52,8 @@ In `development`, `RETINA_API_URL` replaces the URL on both platforms, for examp
 
 Two more variables are read at build time, for push (see Push notifications): `EXPO_PUBLIC_EAS_PROJECT_ID` and `GOOGLE_SERVICES_JSON`. Both are optional, and no value is kept in the repo.
 
+The map needs `EXPO_PUBLIC_CARTO_API_KEY` at build time, a CARTO key that can only load basemap tiles. Without it the CARTO maps still load, but every tile has "API KEY REQUIRED" across it. The key ships inside the app, as it does in the web map, so never use one with wider access. The OpenStreetMap map needs no key.
+
 ## Run on simulators against a local retina-server
 
 Run these in a retina-server checkout, in `backend/`:
